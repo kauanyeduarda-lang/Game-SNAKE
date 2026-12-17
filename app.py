@@ -1,492 +1,397 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import pandas as pd
-from datetime import datetime
 
+# Configuração da página (layout amplo e título)
 st.set_page_config(
     page_title="Labirinto das Cobrinhas",
     page_icon="🐍",
     layout="centered",
+    initial_sidebar_state="collapsed",
 )
 
-# Inicializa histórico de partidas em memória com pandas
-if "historico" not in st.session_state:
-    st.session_state.historico = pd.DataFrame(
-        columns=["Data/Hora", "Pontuação", "Comprimento Final", "Cor Escolhida"]
-    )
-
-st.title("🐍 Labirinto das Cobrinhas")
-st.caption(
-    "Controles: **Setas** movem | **A** troca a cor da cobrinha | **B** reinicia o jogo"
+# Estilo CSS para limpar o visual do Streamlit
+st.markdown(
+    """
+    <style>
+        .block-container {
+            padding-top: 1.5rem;
+            padding-bottom: 1rem;
+            max-width: 720px;
+        }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+        header {visibility: hidden;}
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
-# Recebe pontuação final enviada pelo componente via query params (quando aplicável)
-qp = st.query_params
-if "final_score" in qp and "final_len" in qp and "final_color" in qp:
-    try:
-        score_val = int(qp["final_score"])
-        len_val = int(qp["final_len"])
-        color_val = str(qp["final_color"])
-        chave_unica = f"{score_val}-{len_val}-{color_val}"
-        if st.session_state.get("ultima_partida_key") != chave_unica and score_val >= 0:
-            st.session_state.ultima_partida_key = chave_unica
-            nova_linha = pd.DataFrame(
-                [
-                    {
-                        "Data/Hora": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
-                        "Pontuação": score_val,
-                        "Comprimento Final": len_val,
-                        "Cor Escolhida": color_val,
-                    }
-                ]
-            )
-            st.session_state.historico = pd.concat(
-                [nova_linha, st.session_state.historico], ignore_index=True
-            )
-    except ValueError:
-        pass
+st.markdown(
+    "<h2 style='text-align: center; margin-bottom: 0.2rem;'>🐍 Labirinto das Cobrinhas</h2>",
+    unsafe_allow_html=True,
+)
+st.markdown(
+    "<p style='text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 0.8rem;'>"
+    "🖱️/📱 <b>Mouse ou Toque:</b> Guiar &nbsp;|&nbsp; "
+    "⬅️⬆️➡️⬇️ <b>Setas:</b> Skin &nbsp;|&nbsp; "
+    "<b>A:</b> Cor &nbsp;|&nbsp; "
+    "<b>B:</b> Acessório</p>",
+    unsafe_allow_html=True,
+)
 
-col_ctrl1, col_ctrl2 = st.columns([2, 1])
-with col_ctrl1:
-    tamanho_labirinto = st.select_slider(
-        "Densidade do labirinto (grade)",
-        options=[15, 19, 23],
-        value=19,
-        help="Valores ímpares mantêm paredes e corredores bem definidos.",
-    )
-with col_ctrl2:
-    if st.button("Limpar placar", use_container_width=True):
-        st.session_state.historico = st.session_state.historico.iloc[0:0]
-        st.rerun()
-
-game_html = f"""
+# Jogo completo em HTML5 Canvas + JS embutido no Streamlit
+game_html = """
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8" />
+<meta charset="UTF-8">
 <style>
-  * {{ box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }}
-  body {{
-    margin: 0;
-    padding: 12px;
-    background: #0e1117;
-    color: #f0f2f6;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }}
-  .hud {{
-    width: 100%;
-    max-width: 540px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: #161b22;
-    border: 1px solid #30363d;
-    border-radius: 10px;
-    padding: 10px 16px;
-    margin-bottom: 10px;
-    gap: 10px;
-    flex-wrap: wrap;
-  }}
-  .hud-item {{ font-size: 15px; font-weight: 600; }}
-  .badge-cor {{
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: #21262d;
-    border: 1px solid #30363d;
-  }}
-  .dot {{
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    display: inline-block;
-  }}
-  .board-wrap {{
-    position: relative;
-    width: 540px;
-    height: 540px;
-    max-width: 95vw;
-    max-height: 95vw;
-  }}
-  canvas {{
-    width: 100%;
-    height: 100%;
-    border-radius: 12px;
-    border: 2px solid #30363d;
-    background: #11161d;
-    display: block;
-  }}
-  .overlay {{
-    position: absolute;
-    inset: 0;
-    background: rgba(10, 14, 20, 0.86);
-    border-radius: 12px;
-    display: none;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    padding: 20px;
-    gap: 14px;
-  }}
-  .overlay.active {{ display: flex; }}
-  .overlay h2 {{
-    margin: 0;
-    font-size: 28px;
-    color: #ff6b6b;
-  }}
-  .overlay p {{
-    margin: 0;
-    font-size: 16px;
-    color: #d0d7de;
-  }}
-  button.btn-restart {{
-    background: #238636;
-    color: #ffffff;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 22px;
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.15s ease;
-  }}
-  button.btn-restart:hover {{ background: #2ea043; }}
-  .hints {{
-    margin-top: 10px;
-    font-size: 12px;
-    color: #8b949e;
-    text-align: center;
-  }}
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #hud {
+        width: 100%;
+        max-width: 600px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #1e293b;
+        color: #f8fafc;
+        padding: 10px 16px;
+        border-radius: 12px 12px 0 0;
+        font-weight: 600;
+        font-size: 14px;
+    }
+    .badge {
+        background: #334155;
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-size: 13px;
+    }
+    #canvas-container {
+        position: relative;
+        width: 100%;
+        max-width: 600px;
+        aspect-ratio: 1 / 1;
+        background: #0f172a;
+        border-radius: 0 0 12px 12px;
+        overflow: hidden;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        touch-action: none;
+    }
+    canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: crosshair;
+    }
+    #overlay {
+        position: absolute;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.85);
+        display: none;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        color: white;
+        text-align: center;
+        padding: 20px;
+    }
+    #overlay h1 {
+        margin: 0 0 10px 0;
+        font-size: 36px;
+        color: #ef4444;
+    }
+    #overlay p {
+        margin: 0 0 24px 0;
+        font-size: 20px;
+        color: #e2e8f0;
+    }
+    #btn-restart {
+        background: #22c55e;
+        color: #052e16;
+        border: none;
+        padding: 12px 28px;
+        font-size: 18px;
+        font-weight: bold;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: transform 0.1s, background 0.2s;
+    }
+    #btn-restart:hover { background: #16a34a; transform: scale(1.05); }
+    #btn-restart:active { transform: scale(0.95); }
+
+    /* Controles rápidos para mobile (já que celular não tem teclado físico) */
+    #mobile-controls {
+        width: 100%;
+        max-width: 600px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
+    }
+    .ctrl-btn {
+        flex: 1;
+        background: #1e293b;
+        color: #f8fafc;
+        border: 1px solid #334155;
+        padding: 8px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .ctrl-btn:hover { background: #334155; }
 </style>
 </head>
 <body>
-  <div class="hud">
-    <div class="hud-item">Placar: <span id="score">0</span></div>
-    <div class="hud-item">Fruta: <span id="fruitName">🍎 Maçã</span></div>
-    <div class="badge-cor">
-      <span class="dot" id="colorDot"></span>
-      <span id="colorName">Verde Esmeralda</span>
-    </div>
-  </div>
 
-  <div class="board-wrap">
-    <canvas id="gameCanvas" width="540" height="540"></canvas>
-    <div class="overlay" id="gameOverOverlay">
-      <h2>Fim de Jogo</h2>
-      <p id="finalSummary">A cobrinha colidiu com o próprio corpo!</p>
-      <button class="btn-restart" id="restartBtn" onclick="resetGame()">Reiniciar (Tecla B)</button>
-    </div>
-  </div>
+<div id="hud">
+    <div>🍎 Placar: <span id="score">0</span></div>
+    <div class="badge" id="skin-label">Skin: Clássica</div>
+    <div class="badge" id="acc-label">Acessório: Nenhum</div>
+</div>
 
-  <div class="hints">
-    Clique no tabuleiro para focar • Setas: mover • Tecla <b>A</b>: trocar cor • Tecla <b>B</b>: reiniciar
-  </div>
+<div id="canvas-container">
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div id="overlay">
+        <h1>FIM DE JOGO</h1>
+        <p>Placar final: <strong id="final-score">0</strong></p>
+        <button id="btn-restart" onclick="resetGame()">Reiniciar Jogo</button>
+    </div>
+</div>
+
+<!-- Botões auxiliares para facilitar no celular -->
+<div id="mobile-controls">
+    <button class="ctrl-btn" onclick="cycleSkin(1)">Skin (Setas)</button>
+    <button class="ctrl-btn" onclick="cycleColor()">Cor (A)</button>
+    <button class="ctrl-btn" onclick="cycleAccessory()">Acessório (B)</button>
+</div>
 
 <script>
-const GRID_SIZE = {tamanho_labirinto};
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
-const tileSize = canvas.width / GRID_SIZE;
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const scoreEl = document.getElementById('score');
+const finalScoreEl = document.getElementById('final-score');
+const skinLabel = document.getElementById('skin-label');
+const accLabel = document.getElementById('acc-label');
 
-const CORES_COBRINHA = [
-  {{ nome: "Verde Esmeralda", cabeca: "#4ade80", corpo: "#22c55e" }},
-  {{ nome: "Azul Céu",       cabeca: "#38bdf8", corpo: "#0284c7" }},
-  {{ nome: "Amarelo Ouro",    cabeca: "#facc15", corpo: "#eab308" }},
-  {{ nome: "Roxo Neon",       cabeca: "#c084fc", corpo: "#9333ea" }},
-  {{ nome: "Laranja Vivo",    cabeca: "#fb923c", corpo: "#ea580c" }},
+// Opções de customização
+const skins = ['Clássica', 'Listrada', 'Quadrada', 'Brilhante'];
+const colors = [
+    { head: '#22c55e', body: '#16a34a', alt: '#4ade80' }, // Verde
+    { head: '#3b82f6', body: '#2563eb', alt: '#60a5fa' }, // Azul
+    { head: '#ec4899', body: '#db2777', alt: '#f472b6' }, // Rosa
+    { head: '#f59e0b', body: '#d97706', alt: '#fbbf24' }, // Laranja
+    { head: '#a855f7', body: '#9333ea', alt: '#c084fc' }, // Roxo
+    { head: '#ef4444', body: '#dc2626', alt: '#f87171' }  // Vermelho
 ];
+const accessories = ['Nenhum', 'Laço 🎀', 'Boné 🧢', 'Roupinha 👕', 'Rostinho 😎'];
+const fruitsList = ['🍎', '🍌', '🍓', '🍇', '🍉', '🍒', '🍍', '🥝'];
 
-const FRUTAS = [
-  {{ emoji: "🍎", nome: "Maçã",    cor: "#ef4444" }},
-  {{ emoji: "🍌", nome: "Banana",  cor: "#eab308" }},
-  {{ emoji: "🍓", nome: "Morango", cor: "#f43f5e" }},
-  {{ emoji: "🍇", nome: "Uva",     cor: "#a855f7" }},
-  {{ emoji: "🍊", nome: "Laranja", cor: "#f97316" }},
-  {{ emoji: "🍉", nome: "Melancia",cor: "#10b981" }},
-];
+// Estado do jogo
+let skinIdx = 0;
+let colorIdx = 0;
+let accIdx = 0;
 
-let maze = [];
-let snake = [];
-let dir = {{ x: 1, y: 0 }};
-let nextDir = {{ x: 1, y: 0 }};
-let fruit = null;
 let score = 0;
-let colorIndex = 0;
 let gameOver = false;
-let loopId = null;
+let speed = 2.0;          // Velocidade inicial pequena
+let segmentRadius = 11;
+let targetLength = 14;    // Tamanho inicial
+let spacing = 6;          // Distância entre pontos da trilha
 
-// Gera labirinto com corredores abertos e loops para jogabilidade fluida
-function generateMaze(size) {{
-  const grid = Array.from({{ length: size }}, () => Array(size).fill(1));
+let head = { x: 300, y: 300, angle: 0 };
+let target = { x: 380, y: 300 }; // Direção inicial para a direita
+let path = [];
+let fruit = { x: 150, y: 150, emoji: '🍎', radius: 14 };
 
-  function carve(cx, cy) {{
-    grid[cy][cx] = 0;
-    const dirs = [
-      [0, -2], [2, 0], [0, 2], [-2, 0]
-    ].sort(() => Math.random() - 0.5);
+function initPath() {
+    path = [];
+    for (let i = 0; i < targetLength * spacing; i++) {
+        path.push({ x: head.x - i * 0.5, y: head.y });
+    }
+}
 
-    for (const [dx, dy] of dirs) {{
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1) {{
-        grid[cy + dy / 2][cx + dx / 2] = 0;
-        carve(nx, ny);
-      }}
-    }}
-  }}
+function spawnFruit() {
+    const margin = 40;
+    fruit = {
+        x: margin + Math.random() * (canvas.width - margin * 2),
+        y: margin + Math.random() * (canvas.height - margin * 2),
+        emoji: fruitsList[Math.floor(Math.random() * fruitsList.length)],
+        radius: 15
+    };
+}
 
-  carve(1, 1);
+function resetGame() {
+    score = 0;
+    gameOver = false;
+    speed = 2.0;
+    targetLength = 14;
+    head = { x: 300, y: 300, angle: 0 };
+    target = { x: 380, y: 300 };
+    scoreEl.textContent = score;
+    overlay.style.display = 'none';
+    initPath();
+    spawnFruit();
+}
 
-  // Abre algumas paredes internas extras para evitar becos sem saída frustrantes
-  for (let y = 1; y < size - 1; y++) {{
-    for (let x = 1; x < size - 1; x++) {{
-      if (grid[y][x] === 1 && Math.random() < 0.14) {{
-        grid[y][x] = 0;
-      }}
-    }}
-  }}
+function updateLabels() {
+    skinLabel.textContent = `Skin: ${skins[skinIdx]}`;
+    accLabel.textContent = `Acessório: ${accessories[accIdx]}`;
+}
 
-  // Garante bordas fechadas
-  for (let i = 0; i < size; i++) {{
-    grid[0][i] = 1;
-    grid[size - 1][i] = 1;
-    grid[i][0] = 1;
-    grid[i][size - 1] = 1;
-  }}
+function cycleSkin(dir) {
+    skinIdx = (skinIdx + dir + skins.length) % skins.length;
+    updateLabels();
+}
 
-  return grid;
-}}
+function cycleColor() {
+    colorIdx = (colorIdx + 1) % colors.length;
+}
 
-function wrapCoord(val) {{
-  return (val + GRID_SIZE) % GRID_SIZE;
-}}
+function cycleAccessory() {
+    accIdx = (accIdx + 1) % accessories.length;
+    updateLabels();
+}
 
-function spawnFruit() {{
-  const livres = [];
-  for (let y = 0; y < GRID_SIZE; y++) {{
-    for (let x = 0; x < GRID_SIZE; x++) {{
-      if (maze[y][x] === 0 && !snake.some(seg => seg.x === x && seg.y === y)) {{
-        livres.push({{ x, y }});
-      }}
-    }}
-  }}
-  if (livres.length === 0) return null;
-  const pos = livres[Math.floor(Math.random() * livres.length)];
-  const tipo = FRUTAS[Math.floor(Math.random() * FRUTAS.length)];
-  return {{ x: pos.x, y: pos.y, ...tipo }};
-}}
+// --- Controles de Mouse e Touch (Mobile) ---
+function updateTargetFromPointer(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    target.x = (clientX - rect.left) * scaleX;
+    target.y = (clientY - rect.top) * scaleY;
+}
 
-function updateHud() {{
-  document.getElementById("score").textContent = score;
-  if (fruit) {{
-    document.getElementById("fruitName").textContent = `${{fruit.emoji}} ${{fruit.nome}}`;
-  }}
-  const corAtual = CORES_COBRINHA[colorIndex];
-  document.getElementById("colorName").textContent = corAtual.nome;
-  document.getElementById("colorDot").style.background = corAtual.cabeca;
-}}
+canvas.addEventListener('mousemove', (e) => {
+    updateTargetFromPointer(e.clientX, e.clientY);
+});
 
-function cycleColor() {{
-  colorIndex = (colorIndex + 1) % CORES_COBRINHA.length;
-  updateHud();
-}}
+canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0) {
+        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+    }
+}, { passive: true });
 
-function resetGame() {{
-  clearInterval(loopId);
-  gameOver = false;
-  score = 0;
-  maze = generateMaze(GRID_SIZE);
+canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0) {
+        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+    }
+}, { passive: true });
 
-  // Garante posição inicial livre
-  let startX = 1, startY = 1;
-  maze[startY][startX] = 0;
-  maze[startY][startX + 1] = 0;
-  maze[startY][startX + 2] = 0;
+// --- Controles de Teclado ---
+window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') cycleSkin(1);
+        else cycleSkin(-1);
+    } else if (e.key.toLowerCase() === 'a') {
+        cycleColor();
+    } else if (e.key.toLowerCase() === 'b') {
+        cycleAccessory();
+    }
+});
 
-  snake = [
-    {{ x: startX + 2, y: startY }},
-    {{ x: startX + 1, y: startY }},
-    {{ x: startX,     y: startY }},
-  ];
-  dir = {{ x: 1, y: 0 }};
-  nextDir = {{ x: 1, y: 0 }};
-  fruit = spawnFruit();
-  document.getElementById("gameOverOverlay").classList.remove("active");
-  updateHud();
-  draw();
-  loopId = setInterval(step, 145);
-}}
+// --- Loop de Atualização ---
+function update() {
+    if (gameOver) return;
 
-function step() {{
-  if (gameOver) return;
+    // Move em direção ao ponteiro do mouse/toque
+    const dx = target.x - head.x;
+    const dy = target.y - head.y;
+    const dist = Math.hypot(dx, dy);
 
-  // Impede reversão direta de 180 graus
-  if (nextDir.x !== -dir.x || nextDir.y !== -dir.y) {{
-    dir = {{ ...nextDir }};
-  }}
+    if (dist > 4) {
+        const desiredAngle = Math.atan2(dy, dx);
+        // Suavização da curva
+        let diff = desiredAngle - head.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        head.angle += diff * 0.14;
+    }
 
-  let nx = wrapCoord(snake[0].x + dir.x);
-  let ny = wrapCoord(snake[0].y + dir.y);
+    head.x += Math.cos(head.angle) * speed;
+    head.y += Math.sin(head.angle) * speed;
 
-  // Se encontrar parede do labirinto, desliza pela parede mais próxima na direção do movimento
-  // mantendo o movimento contínuo sem travar o jogador
-  if (maze[ny][nx] === 1) {{
-    if (dir.x !== 0) {{
-      const upY = wrapCoord(snake[0].y - 1);
-      const downY = wrapCoord(snake[0].y + 1);
-      if (maze[upY][snake[0].x] === 0) {{
-        ny = upY; nx = snake[0].x; dir = {{ x: 0, y: -1 }};
-      }} else if (maze[downY][snake[0].x] === 0) {{
-        ny = downY; nx = snake[0].x; dir = {{ x: 0, y: 1 }};
-      }} else {{
-        return;
-      }}
-    }} else if (dir.y !== 0) {{
-      const leftX = wrapCoord(snake[0].x - 1);
-      const rightX = wrapCoord(snake[0].x + 1);
-      if (maze[snake[0].y][leftX] === 0) {{
-        nx = leftX; ny = snake[0].y; dir = {{ x: -1, y: 0 }};
-      }} else if (maze[snake[0].y][rightX] === 0) {{
-        nx = rightX; ny = snake[0].y; dir = {{ x: 1, y: 0 }};
-      }} else {{
-        return;
-      }}
-    }}
-  }}
+    // Tela aberta sem obstáculos: ao sair de um lado, reaparece do outro
+    if (head.x < 0) head.x = canvas.width;
+    if (head.x > canvas.width) head.x = 0;
+    if (head.y < 0) head.y = canvas.height;
+    if (head.y > canvas.height) head.y = 0;
 
-  const vaiComer = fruit && nx === fruit.x && ny === fruit.y;
-  const corpoParaChecar = vaiComer ? snake : snake.slice(0, -1);
+    // Registra a nova posição na trilha
+    path.unshift({ x: head.x, y: head.y });
 
-  // Colisão com o próprio corpo encerra o jogo
-  const colidiuComCorpo = corpoParaChecar.some(seg => seg.x === nx && seg.y === ny);
-  if (colidiuComCorpo) {{
-    triggerGameOver();
-    return;
-  }}
+    // Limita o tamanho da trilha
+    const maxPathLen = Math.floor(targetLength * spacing);
+    while (path.length > maxPathLen) {
+        path.pop();
+    }
 
-  snake.unshift({{ x: nx, y: ny }});
+    // Verifica se comeu a fruta
+    if (Math.hypot(head.x - fruit.x, head.y - fruit.y) < segmentRadius + fruit.radius) {
+        score += 1;
+        targetLength += 4;
+        speed += 0.18; // Aumenta a velocidade a cada fruta
+        scoreEl.textContent = score;
+        spawnFruit();
+    }
 
-  if (vaiComer) {{
-    score += 1;
-    fruit = spawnFruit();
-    if (!fruit) {{
-      // Caso o labirinto inteiro seja preenchido, gera novo labirinto mantendo pontuação e tamanho
-      maze = generateMaze(GRID_SIZE);
-      maze[ny][nx] = 0;
-      fruit = spawnFruit();
-    }}
-    updateHud();
-  }} else {{
-    snake.pop();
-  }}
+    // Verifica colisão com o próprio corpo (ignora os primeiros segmentos próximos à cabeça)
+    const skipSegments = 22;
+    for (let i = skipSegments; i < path.length; i += 2) {
+        const p = path[i];
+        // Ignora saltos de borda (wrap-around)
+        if (Math.abs(p.x - head.x) > 50 || Math.abs(p.y - head.y) > 50) continue;
+        if (Math.hypot(head.x - p.x, head.y - p.y) < segmentRadius * 1.15) {
+            triggerGameOver();
+            break;
+        }
+    }
+}
 
-  draw();
-}}
+function triggerGameOver() {
+    gameOver = true;
+    finalScoreEl.textContent = score;
+    overlay.style.display = 'flex';
+}
 
-function triggerGameOver() {{
-  gameOver = true;
-  clearInterval(loopId);
-  const corAtual = CORES_COBRINHA[colorIndex].nome;
-  document.getElementById("finalSummary").textContent =
-    `Colisão com o próprio corpo! Pontuação final: ${{score}} ponto(s) • Tamanho: ${{snake.length}}`;
-  document.getElementById("gameOverOverlay").classList.add("active");
+// --- Renderização ---
+function drawGrid() {
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = 1;
+    const step = 30;
+    for (let x = 0; x < canvas.width; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+    }
+    for (let y = 0; y < canvas.height; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
+}
 
-  // Envia resultado para o topo do app Streamlit sem recarregar o iframe
-  try {{
-    const url = new URL(window.parent.location.href);
-    url.searchParams.set("final_score", String(score));
-    url.searchParams.set("final_len", String(snake.length));
-    url.searchParams.set("final_color", corAtual);
-    window.parent.history.replaceState({{}}, "", url.toString());
-  }} catch (e) {{}}
-}}
+function drawSnake() {
+    const palette = colors[colorIdx];
+    const skin = skins[skinIdx];
+    const acc = accessories[accIdx];
 
-function draw() {{
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Desenha o corpo da cauda até a cabeça
+    for (let i = path.length - 1; i >= 0; i -= spacing) {
+        const p = path[i];
+        const isHead = (i === 0);
+        const segIndex = Math.floor(i / spacing);
 
-  // Desenha labirinto
-  for (let y = 0; y < GRID_SIZE; y++) {{
-    for (let x = 0; x < GRID_SIZE; x++) {{
-      if (maze[y][x] === 1) {{
-        ctx.fillStyle = "#1f2937";
-        ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
-        ctx.strokeStyle = "#374151";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x * tileSize + 0.5, y * tileSize + 0.5, tileSize - 1, tileSize - 1);
-      }} else {{
-        ctx.fillStyle = "#0d1117";
-        ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
-      }}
-    }}
-  }}
+        ctx.save();
+        ctx.translate(p.x, p.y);
 
-  // Desenha fruta variada
-  if (fruit) {{
-    ctx.font = `${{Math.floor(tileSize * 0.78)}}px serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      fruit.emoji,
-      fruit.x * tileSize + tileSize / 2,
-      fruit.y * tileSize + tileSize / 2 + 1
-    );
-  }}
-
-  // Desenha cobrinha
-  const corAtual = CORES_COBRINHA[colorIndex];
-  snake.forEach((seg, idx) => {{
-    ctx.fillStyle = idx === 0 ? corAtual.cabeca : corAtual.corpo;
-    const pad = idx === 0 ? 1.5 : 2.5;
-    ctx.beginPath();
-    ctx.roundRect(
-      seg.x * tileSize + pad,
-      seg.y * tileSize + pad,
-      tileSize - pad * 2,
-      tileSize - pad * 2,
-      5
-    );
-    ctx.fill();
-  }});
-}}
-
-window.addEventListener("keydown", (e) => {{
-  const key = e.key;
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {{
-    e.preventDefault();
-    if (key === "ArrowUp")    nextDir = {{ x: 0, y: -1 }};
-    if (key === "ArrowDown")  nextDir = {{ x: 0, y: 1 }};
-    if (key === "ArrowLeft")  nextDir = {{ x: -1, y: 0 }};
-    if (key === "ArrowRight") nextDir = {{ x: 1, y: 0 }};
-  }} else if (key === "a" || key === "A") {{
-    cycleColor();
-    draw();
-  }} else if (key === "b" || key === "B") {{
-    resetGame();
-  }}
-}});
-
-canvas.addEventListener("click", () => {{
-  canvas.focus();
-  window.focus();
-}});
-
-resetGame();
-</script>
-</body>
-</html>
-"""
-
-components.html(game_html, height=670)
-
-st.divider()
-st.subheader("📊 Histórico de Partidas (pandas)")
-if st.session_state.historico.empty:
-    st.info("Nenhuma partida registrada ainda. Ao encerrar uma rodada, o resumo aparece aqui.")
-else:
-    st.dataframe(st.session_state.historico, use_container_width=True, hide_index=True)
+        // Cor conforme skin
+        if (isHead) {
+            ctx.fillStyle = palette
