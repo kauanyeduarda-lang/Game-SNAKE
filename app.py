@@ -15,7 +15,7 @@ st.set_page_config(page_title="Fly Cat — 4 Fases", page_icon="🐱", layout="c
 
 WIDTH, HEIGHT = 480, 600
 FPS = 30
-STATE_KEY = "jogo_v5"
+STATE_KEY = "jogo_v6"
 
 SKINS = [
     {
@@ -91,17 +91,16 @@ class Particula:
 
 @dataclass
 class JogoState:
-    status: str = "jogando"
+    status: str = "jogando"  # inicia imediatamente
     cat_x: float = 175.0
     cat_y: float = HEIGHT * 0.45
-    target_x: float = 175.0
     target_y: float = HEIGHT * 0.45
     dog_x: float = 48.0
     dog_y: float = HEIGHT * 0.45
     skin_idx: int = 0
     acessorio_idx: int = 0
     score: int = 0
-    base_speed: float = 2.4
+    base_speed: float = 2.4  # velocidade pequena no início
     obstaculos: list[Obstaculo] = field(default_factory=list)
     particulas: list[Particula] = field(default_factory=list)
     spawn_timer: float = 0.2
@@ -119,8 +118,6 @@ def obter_jogo() -> JogoState:
         jogo.obstaculos = []
     if not hasattr(jogo, "particulas"):
         jogo.particulas = []
-    if not hasattr(jogo, "target_x"):
-        jogo.target_x = jogo.cat_x
     if not hasattr(jogo, "target_y"):
         jogo.target_y = jogo.cat_y
     if not hasattr(jogo, "musica_ativa"):
@@ -134,7 +131,6 @@ def reiniciar_jogo() -> None:
         status="jogando",
         cat_x=175.0,
         cat_y=HEIGHT * 0.45,
-        target_x=175.0,
         target_y=HEIGHT * 0.45,
         dog_x=48.0,
         dog_y=HEIGHT * 0.45,
@@ -200,7 +196,7 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
                 parentWin.__flyCatKeyBound = true;
                 parentWin.document.addEventListener('keydown', (e) => {{
                     const key = e.key.toLowerCase();
-                    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'a', 'b'].includes(key)) {{
+                    if (['w', 's', 'a', 'b', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {{
                         const url = new URL(parentWin.location.href);
                         url.searchParams.set('tecla', key + '_' + Date.now());
                         parentWin.history.replaceState({{}}, '', url.toString());
@@ -219,20 +215,16 @@ def processar_tecla_query(jogo: JogoState) -> None:
     if not raw:
         return
     parte = str(raw).split("_")[0].lower()
-    if parte == "a":
+    if parte == "w":
+        jogo.target_y = max(46.0, jogo.target_y - 58.0)
+    elif parte == "s":
+        jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 58.0)
+    elif parte == "a":
         jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
     elif parte == "b":
         jogo.acessorio_idx = (jogo.acessorio_idx + 1) % len(ACESSORIOS)
     elif parte in ("arrowup", "arrowdown", "arrowleft", "arrowright"):
         jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
-        if parte == "arrowup":
-            jogo.target_y = max(46.0, jogo.target_y - 55.0)
-        elif parte == "arrowdown":
-            jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 55.0)
-        elif parte == "arrowleft":
-            jogo.target_x = max(120.0, jogo.target_x - 45.0)
-        elif parte == "arrowright":
-            jogo.target_x = min(WIDTH - 55.0, jogo.target_x + 45.0)
     st.query_params.clear()
 
 
@@ -292,11 +284,10 @@ def passo_simulacao(jogo: JogoState, dt: float) -> None:
     fase = fase_atual(jogo.score)
     velocidade_atual = jogo.base_speed + jogo.score * 0.16
 
-    jogo.cat_y += (jogo.target_y - jogo.cat_y) * 10.0 * dt
-    jogo.cat_x += (jogo.target_x - jogo.cat_x) * 8.5 * dt
+    jogo.cat_y += (jogo.target_y - jogo.cat_y) * 10.5 * dt
     jogo.cat_y = max(46.0, min(HEIGHT - 44.0, jogo.cat_y))
-    jogo.cat_x = max(120.0, min(WIDTH - 55.0, jogo.cat_x))
 
+    # Pitbull branco com marrom persegue o gatinho
     jogo.dog_y += (jogo.cat_y - jogo.dog_y) * 3.1 * dt
     jogo.dog_y = max(50.0, min(HEIGHT - 48.0, jogo.dog_y))
     jogo.dog_x = 48.0 + math.sin(time.time() * 4.5) * 12.0
@@ -346,7 +337,7 @@ def desenhar_cenario(surf: pygame.Surface, fase: dict, t: float) -> None:
     surf.fill(fase["bg"])
     num = fase["numero"]
 
-    if num == 1:
+    if num == 1:  # Universo
         rng = random.Random(7)
         for _ in range(55):
             sx = rng.randint(0, WIDTH - 1)
@@ -356,7 +347,7 @@ def desenhar_cenario(surf: pygame.Surface, fase: dict, t: float) -> None:
         pygame.draw.circle(surf, (92, 62, 165), (380, 130), 42)
         pygame.draw.ellipse(surf, (175, 130, 235), (322, 120, 116, 20), 3)
 
-    elif num == 2:
+    elif num == 2:  # Japão
         pygame.draw.circle(surf, (238, 62, 92), (370, 135), 48)
         for i in range(5):
             px = int((i * 125 - t * 26) % (WIDTH + 130)) - 65
@@ -364,7 +355,7 @@ def desenhar_cenario(surf: pygame.Surface, fase: dict, t: float) -> None:
             pygame.draw.rect(surf, (205, 48, 72), (px - 10, HEIGHT - 125, 98, 12))
             pygame.draw.rect(surf, (255, 215, 120), (px + 28, HEIGHT - 85, 20, 26))
 
-    elif num == 3:
+    elif num == 3:  # Fazenda
         for i in range(4):
             nx = int((i * 150 - t * 22) % (WIDTH + 140)) - 70
             ny = 85 + (i % 2) * 38
@@ -378,7 +369,7 @@ def desenhar_cenario(surf: pygame.Surface, fase: dict, t: float) -> None:
             surf, (120, 28, 22), [(342, HEIGHT - 145), (385, HEIGHT - 182), (428, HEIGHT - 145)]
         )
 
-    elif num == 4:
+    elif num == 4:  # Rick and Morty
         pygame.draw.circle(surf, (60, 232, 70), (378, 130), 48, 5)
         pygame.draw.circle(surf, (165, 255, 120), (378, 130), 34, 3)
         pygame.draw.circle(surf, (220, 255, 190), (378, 130), 18, 2)
@@ -522,34 +513,18 @@ st.title("🐱 Fly Cat — 4 Fases")
 frame_img = renderizar_frame(jogo)
 st.image(frame_img, use_container_width=True)
 
-p_y = st.slider(
-    "🖱️ / 👆 Ponteiro Y (altura que o gatinho segue)",
-    min_value=46,
-    max_value=HEIGHT - 44,
-    value=int(jogo.target_y),
-)
-jogo.target_y = float(p_y)
-
-_, col_up, _ = st.columns([1, 1, 1])
-with col_up:
-    if st.button("⬆️ CIMA", use_container_width=True):
-        jogo.target_y = max(46.0, jogo.target_y - 60.0)
+# Botões principais W (Subir) e S (Baixar) para mobile / touch
+c_w, c_s = st.columns(2)
+with c_w:
+    if st.button("⬆️ [W] SUBIR", use_container_width=True, type="primary"):
+        jogo.target_y = max(46.0, jogo.target_y - 62.0)
+        st.rerun()
+with c_s:
+    if st.button("⬇️ [S] BAIXAR", use_container_width=True, type="primary"):
+        jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 62.0)
         st.rerun()
 
-col_left, col_down, col_right = st.columns([1, 1, 1])
-with col_left:
-    if st.button("⬅️ ESQ", use_container_width=True):
-        jogo.target_x = max(120.0, jogo.target_x - 45.0)
-        st.rerun()
-with col_down:
-    if st.button("⬇️ BAIXO", use_container_width=True):
-        jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 60.0)
-        st.rerun()
-with col_right:
-    if st.button("➡️ DIR", use_container_width=True):
-        jogo.target_x = min(WIDTH - 55.0, jogo.target_x + 45.0)
-        st.rerun()
-
+# Customização: Tecla A (skin), Tecla B (acessório) e Música
 c_a, c_b, c_m = st.columns(3)
 with c_a:
     if st.button("🎨 [A] Skin", use_container_width=True):
@@ -567,7 +542,10 @@ with c_m:
 
 skin_atual = SKINS[jogo.skin_idx % len(SKINS)]["nome"]
 acc_atual = ACESSORIOS[jogo.acessorio_idx % len(ACESSORIOS)]
-st.caption(f"Skin: **{skin_atual}** | Acessório: **{acc_atual}** | Fases: Universo → Japão → Fazenda → Rick and Morty")
+st.caption(
+    f"Skin: **{skin_atual}** | Acessório: **{acc_atual}** | "
+    "Teclado: `W` subir, `S` baixar, `Setas`/`A` skin, `B` acessório"
+)
 
 if jogo.status == "game_over":
     st.error(f"**Fim de jogo!** {jogo.motivo_morte} — Placar final: **{jogo.score}**")
