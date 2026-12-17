@@ -1,21 +1,10 @@
 """
 Jogo Labirinto das Cobrinhas (Single-File Streamlit + pygame-ce)
 Inicia imediatamente ao abrir, pronto para deploy no GitHub / Streamlit.
-
-Entradas:
-- Início imediato ao carregar a tela (sem obstáculos)
-- Ponteiro do mouse ou toque (mobile/touch) para controlar o sentido da cobrinha
-- Setas direcionais (↑ ↓ ← →): mudar a skin da cobrinha
-- Tecla 'A': trocar a cor da cobrinha
-- Tecla 'B': adicionar/trocar acessórios (laço, boné, roupinha, rostinho)
-
-Processo e Saída:
-- Come frutas variadas (+1 ponto, aumenta tamanho e velocidade)
-- Colisão com o próprio corpo encerra o jogo e exibe "Fim de Jogo" + botão "Reiniciar"
 """
 
-import os
 import json
+import os
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -24,6 +13,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 try:
     import pygame
+
     PYGAME_AVAILABLE = True
     pygame.init()
 except Exception:
@@ -96,15 +86,14 @@ def gerar_config_jogo() -> dict:
 
 CONFIG_JSON = json.dumps(gerar_config_jogo(), ensure_ascii=False)
 
-HTML_GAME = f"""
-<!DOCTYPE html>
+HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
-  * {{ box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }}
-  body {{
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  body {
     background: #0f172a;
     color: #f8fafc;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -113,8 +102,8 @@ HTML_GAME = f"""
     align-items: center;
     padding: 8px;
     overflow: hidden;
-  }}
-  .hud {{
+  }
+  .hud {
     width: 100%;
     max-width: 680px;
     display: flex;
@@ -128,22 +117,22 @@ HTML_GAME = f"""
     border: 1px solid #334155;
     border-bottom: none;
     font-size: 13px;
-  }}
-  .hud-group {{
+  }
+  .hud-group {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-  }}
-  .badge {{
+  }
+  .badge {
     background: #0f172a;
     padding: 4px 10px;
     border-radius: 8px;
     border: 1px solid #334155;
     font-weight: 600;
-  }}
-  .badge span {{ color: #38bdf8; }}
-  .canvas-wrapper {{
+  }
+  .badge span { color: #38bdf8; }
+  .canvas-wrapper {
     position: relative;
     width: 100%;
     max-width: 680px;
@@ -153,14 +142,14 @@ HTML_GAME = f"""
     border-radius: 0 0 12px 12px;
     overflow: hidden;
     touch-action: none;
-  }}
-  canvas {{
+  }
+  canvas {
     width: 100%;
     height: 100%;
     display: block;
     cursor: crosshair;
-  }}
-  .overlay {{
+  }
+  .overlay {
     position: absolute;
     inset: 0;
     background: rgba(2, 6, 23, 0.82);
@@ -171,20 +160,20 @@ HTML_GAME = f"""
     text-align: center;
     padding: 20px;
     backdrop-filter: blur(3px);
-  }}
-  .hidden {{ display: none !important; }}
-  .overlay h1 {{
+  }
+  .hidden { display: none !important; }
+  .overlay h1 {
     font-size: clamp(24px, 5vw, 36px);
     margin-bottom: 10px;
     color: #f43f5e;
-  }}
-  .overlay p {{
+  }
+  .overlay p {
     color: #e2e8f0;
     margin-bottom: 18px;
     font-size: clamp(15px, 3.5vw, 20px);
     font-weight: 700;
-  }}
-  .btn {{
+  }
+  .btn {
     background: #10b981;
     color: #022c22;
     border: none;
@@ -195,10 +184,10 @@ HTML_GAME = f"""
     cursor: pointer;
     box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
     transition: transform 0.1s, background 0.15s;
-  }}
-  .btn:hover {{ background: #34d399; }}
-  .btn:active {{ transform: scale(0.96); }}
-  .mobile-controls {{
+  }
+  .btn:hover { background: #34d399; }
+  .btn:active { transform: scale(0.96); }
+  .mobile-controls {
     width: 100%;
     max-width: 680px;
     margin-top: 10px;
@@ -206,8 +195,8 @@ HTML_GAME = f"""
     justify-content: center;
     gap: 8px;
     flex-wrap: wrap;
-  }}
-  .ctrl-btn {{
+  }
+  .ctrl-btn {
     background: #1e293b;
     color: #e2e8f0;
     border: 1px solid #475569;
@@ -216,8 +205,8 @@ HTML_GAME = f"""
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-  }}
-  .ctrl-btn:active {{ background: #334155; }}
+  }
+  .ctrl-btn:active { background: #334155; }
 </style>
 </head>
 <body>
@@ -251,7 +240,7 @@ HTML_GAME = f"""
 </div>
 
 <script>
-const CONFIG = {CONFIG_JSON};
+const CONFIG = __CONFIG_JSON__;
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -274,36 +263,36 @@ let accIndex = 0;
 
 let isGameOver = false;
 let score = 0;
-const baseSpeed = 1.9; // Velocidade inicial pequena
+const baseSpeed = 1.9;
 let speed = baseSpeed;
 let snake = [];
 let targetLength = 18;
 let angle = 0;
-let pointer = {{ x: WIDTH / 2 + 120, y: HEIGHT / 2 }};
+let pointer = { x: WIDTH / 2 + 120, y: HEIGHT / 2 };
 let fruit = null;
 const segmentSpacing = 6;
 const headRadius = 11;
 
-function updateHUD() {{
+function updateHUD() {
   scoreEl.textContent = score;
   speedEl.textContent = (speed / baseSpeed).toFixed(1) + "x";
   skinEl.textContent = CONFIG.skins[skinIndex];
   colorEl.textContent = CONFIG.paletas[colorIndex].nome;
   accEl.textContent = CONFIG.acessorios[accIndex];
-}}
+}
 
-function spawnFruit() {{
+function spawnFruit() {
   const margin = 42;
   const fType = CONFIG.frutas[Math.floor(Math.random() * CONFIG.frutas.length)];
-  fruit = {{
+  fruit = {
     x: margin + Math.random() * (WIDTH - margin * 2),
     y: margin + Math.random() * (HEIGHT - margin * 2),
     radius: 15,
     tipo: fType
-  }};
-}}
+  };
+}
 
-function resetAndStart() {{
+function resetAndStart() {
   isGameOver = false;
   score = 0;
   speed = baseSpeed;
@@ -311,164 +300,16 @@ function resetAndStart() {{
   angle = 0;
   const startX = WIDTH / 2;
   const startY = HEIGHT / 2;
-  pointer = {{ x: startX + 120, y: startY }};
+  pointer = { x: startX + 120, y: startY };
   snake = [];
-  for (let i = 0; i < 55; i++) {{
-    snake.push({{ x: startX - i * 1.5, y: startY }});
-  }}
+  for (let i = 0; i < 55; i++) {
+    snake.push({ x: startX - i * 1.5, y: startY });
+  }
   gameOverOverlay.classList.add("hidden");
   spawnFruit();
   updateHUD();
-}}
+}
 
-function endGame() {{
+function endGame() {
   isGameOver = true;
-  finalScoreText.textContent = "Placar: " + score + (score === 1 ? " ponto" : " pontos");
-  gameOverOverlay.classList.remove("hidden");
-}}
-
-function nextSkin(dir = 1) {{
-  skinIndex = (skinIndex + dir + CONFIG.skins.length) % CONFIG.skins.length;
-  updateHUD();
-}}
-function nextColor() {{
-  colorIndex = (colorIndex + 1) % CONFIG.paletas.length;
-  updateHUD();
-}}
-function nextAcc() {{
-  accIndex = (accIndex + 1) % CONFIG.acessorios.length;
-  updateHUD();
-}}
-
-window.addEventListener("keydown", (e) => {{
-  const key = e.key;
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {{
-    e.preventDefault();
-    if (key === "ArrowRight" || key === "ArrowUp") nextSkin(1);
-    else nextSkin(-1);
-  }} else if (key === "a" || key === "A") {{
-    nextColor();
-  }} else if (key === "b" || key === "B") {{
-    nextAcc();
-  }}
-}});
-
-function updatePointer(clientX, clientY) {{
-  const rect = canvas.getBoundingClientRect();
-  pointer.x = (clientX - rect.left) * (WIDTH / rect.width);
-  pointer.y = (clientY - rect.top) * (HEIGHT / rect.height);
-}}
-
-canvas.addEventListener("mousemove", (e) => updatePointer(e.clientX, e.clientY));
-canvas.addEventListener("mousedown", (e) => updatePointer(e.clientX, e.clientY));
-canvas.addEventListener("touchstart", (e) => {{
-  e.preventDefault();
-  if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-}}, {{ passive: false }});
-canvas.addEventListener("touchmove", (e) => {{
-  e.preventDefault();
-  if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-}}, {{ passive: false }});
-
-document.getElementById("restartBtn").addEventListener("click", resetAndStart);
-document.getElementById("btnSkin").addEventListener("click", () => nextSkin(1));
-document.getElementById("btnColor").addEventListener("click", nextColor);
-document.getElementById("btnAcc").addEventListener("click", nextAcc);
-
-function update() {{
-  if (isGameOver) return;
-
-  const head = snake[0];
-  const dx = pointer.x - head.x;
-  const dy = pointer.y - head.y;
-  const dist = Math.hypot(dx, dy);
-
-  if (dist > 4) {{
-    const targetAngle = Math.atan2(dy, dx);
-    let diff = targetAngle - angle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    angle += diff * 0.16;
-  }}
-
-  let nx = head.x + Math.cos(angle) * speed;
-  let ny = head.y + Math.sin(angle) * speed;
-
-  // Tela aberta sem obstáculos: atravessa as bordas continuamente
-  if (nx < 0) nx = WIDTH;
-  else if (nx > WIDTH) nx = 0;
-  if (ny < 0) ny = HEIGHT;
-  else if (ny > HEIGHT) ny = 0;
-
-  snake.unshift({{ x: nx, y: ny }});
-
-  const maxPoints = Math.floor(targetLength * (segmentSpacing / Math.max(speed, 1.4)));
-  while (snake.length > maxPoints) {{
-    snake.pop();
-  }}
-
-  if (fruit) {{
-    const fDist = Math.hypot(nx - fruit.x, ny - fruit.y);
-    if (fDist < headRadius + fruit.radius + 4) {{
-      score += 1;
-      targetLength += 4;
-      speed = Math.min(baseSpeed + score * 0.2, 7.5);
-      updateHUD();
-      spawnFruit();
-    }}
-  }}
-
-  // Colisão com o próprio corpo
-  const skipPoints = Math.max(20, Math.floor(40 / Math.max(speed, 1)));
-  for (let i = skipPoints; i < snake.length; i++) {{
-    const seg = snake[i];
-    if (Math.hypot(nx - seg.x, ny - seg.y) < headRadius * 1.05) {{
-      endGame();
-      break;
-    }}
-  }}
-}}
-
-function drawBackground() {{
-  ctx.fillStyle = "#020617";
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-  ctx.strokeStyle = "rgba(51, 65, 85, 0.22)";
-  ctx.lineWidth = 1;
-  const step = 40;
-  for (let x = 0; x <= WIDTH; x += step) {{
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, HEIGHT);
-    ctx.stroke();
-  }}
-  for (let y = 0; y <= HEIGHT; y += step) {{
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WIDTH, y);
-    ctx.stroke();
-  }}
-}}
-
-function drawAccessory(headX, headY, ang) {{
-  const acc = CONFIG.acessorios[accIndex];
-  if (acc === "Nenhum") return;
-
-  ctx.save();
-  ctx.translate(headX, headY);
-  ctx.rotate(ang);
-
-  if (acc === "Laço") {{
-    ctx.fillStyle = "#f472b6";
-    ctx.beginPath();
-    ctx.ellipse(-6, -12, 7, 4, -0.4, 0, Math.PI * 2);
-    ctx.ellipse(-6, 12, 7, 4, 0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fdf2f8";
-    ctx.beginPath();
-    ctx.arc(-6, 0, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }} else if (acc === "Boné") {{
-    ctx.fillStyle = "#ef4444";
-    ctx.beginPath();
-    ctx.ellipse(9, 0, 9, 8, 
+  finalScoreText.textContent = "Placar: " + score + (score === 1 ?
