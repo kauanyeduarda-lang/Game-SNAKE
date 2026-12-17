@@ -1,637 +1,453 @@
-"""
-Jogo Troca de Roupa 3D com Esqueleto Humano - Universo Moranguinho
-Arquivo único para Streamlit + pygame-ce (pronto para deploy no GitHub).
-
-Controles:
-- Ponteiro do mouse ou toque (mobile/touch): pincel de maquiagem no rosto 3D e itens de cabelo
-- Tecla 'A': alterna opções de roupa, cabelos, maquiagens, rostos e acessórios (estampas temáticas)
-- Tecla 'B': muda entre Moranguinho, Framboesa, Laranjinha e Tortinha de Limão em 3D
-"""
-
-import base64
-import json
-import os
+import math
+import random
+import time
+from dataclasses import dataclass, field
+import numpy as np
+from PIL import Image, ImageDraw
+import pygame
 import streamlit as st
-import streamlit.components.v1 as components
 
-# Configura pygame-ce em modo headless para ambientes sem janela gráfica nativa
+# Configuração obrigatória para rodar pygame-ce em ambiente servidor (sem display X11)
+import os
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
-try:
-    import pygame
+st.set_page_config(page_title="Fly Cat - 4 Fases", page_icon="🐱", layout="centered")
 
-    PYGAME_AVAILABLE = True
+WIDTH, HEIGHT = 480, 640
+FPS = 30
+
+SKINS = [
+    {"id": "laranja", "nome": "Gato Laranja", "corpo": (245, 140, 45), "sombra": (205, 105, 25), "orelha": (255, 175, 95)},
+    {"id": "calico", "nome": "Gata Preta e Laranja", "corpo": (245, 245, 248), "sombra": (35, 35, 42), "orelha": (240, 130, 40)},
+    {"id": "branco", "nome": "Gatinho Branco", "corpo": (248, 250, 252), "sombra": (205, 212, 222), "orelha": (255, 182, 193)},
+]
+
+ACESSORIOS = [
+    "nenhum",
+    "laco_vermelho",
+    "laco_estampado",
+    "roupinha_listrada",
+    "bone_azul",
+    "rostinho_fofo",
+]
+
+FASES = [
+    {"numero": 1, "nome": "Universo", "pts_min": 0, "bg": (12, 16, 38), "accent": (110, 160, 255)},
+    {"numero": 2, "nome": "Japão", "pts_min": 8, "bg": (34, 24, 42), "accent": (245, 110, 140)},
+    {"numero": 3, "nome": "Fazenda", "pts_min": 16, "bg": (46, 88, 48), "accent": (235, 195, 75)},
+    {"numero": 4, "nome": "Rick and Morty", "pts_min": 25, "bg": (18, 48, 44), "accent": (120, 255, 80)},
+]
+
+PALETA_OBSTACULOS = [
+    (255, 75, 110),
+    (65, 210, 255),
+    (255, 200, 55),
+    (165, 95, 255),
+    (75, 235, 145),
+    (255, 125, 55),
+]
+
+
+@dataclass
+class Obstaculo:
+    x: float
+    y: float
+    size: int
+    cor: tuple[int, int, int]
+    vy: float = 0.0
+    estilo: str = "quadrado"
+    passou: bool = False
+
+
+@dataclass
+class JogoState:
+    status: str = "aguardando"  # aguardando | jogando | game_over
+    cat_x: float = 150.0
+    cat_y: float = 300.0
+    cat_vy: float = 0.0
+    target_y: float = 300.0
+    target_x: float = 150.0
+    dog_x: float = 42.0
+    dog_y: float = 300.0
+    skin_idx: int = 0
+    acessorio_idx: int = 0
+    score: int = 0
+    base_speed: float = 3.2
+    obstaculos: list[Obstaculo] = field(default_factory=list)
+    spawn_timer: float = 0.0
+    wing_phase: float = 0.0
+    last_tick: float = field(default_factory=time.time)
+    motivo_morte: str = ""
+
+
+def obter_jogo() -> JogoState:
+    if "jogo" not in st.session_state:
+        st.session_state.jogo = JogoState()
+    return st.session_state.jogo
+
+
+def reiniciar_jogo(manter_custom: bool = True) -> None:
+    atual = obter_jogo()
+    skin_idx = atual.skin_idx if manter_custom else 0
+    acc_idx = atual.acessorio_idx if manter_custom else 0
+    st.session_state.jogo = JogoState(
+        status="jogando",
+        cat_x=165.0,
+        cat_y=HEIGHT * 0.45,
+        target_y=HEIGHT * 0.45,
+        target_x=165.0,
+        dog_x=45.0,
+        dog_y=HEIGHT * 0.45,
+        skin_idx=skin_idx,
+        acessorio_idx=acc_idx,
+        score=0,
+        base_speed=3.2,
+    )
+
+
+def fase_atual(score: int) -> dict:
+    atual = FASES[0]
+    for f in FASES:
+        if score >= f["pts_min"]:
+            atual = f
+    return atual
+
+
+def criar_obstaculo(fase_num: int, velocidade: float) -> Obstaculo:
+    size = random.randint(36, 56)
+    y = random.randint(60, HEIGHT - 80 - size)
+    cor = random.choice(PALETA_OBSTACULOS)
+    vy = 0.0
+    estilo = "quadrado"
+
+    if fase_num == 1:
+        estilo = random.choice(["quadrado", "estrela_box"])
+        vy = random.uniform(-0.8, 0.8)
+    elif fase_num == 2:
+        estilo = random.choice(["quadrado", "templo_box"])
+        vy = random.uniform(-1.0, 1.0)
+    elif fase_num == 3:
+        estilo = random.choice(["quadrado", "fardo_box"])
+        vy = random.uniform(-0.6, 0.6)
+    elif fase_num == 4:
+        estilo = random.choice(["quadrado", "portal_box"])
+        vy = random.uniform(-1.6, 1.6)
+
+    return Obstaculo(
+        x=WIDTH + 20,
+        y=float(y),
+        size=size,
+        cor=cor,
+        vy=vy + (0.25 * (velocidade - 3.2)),
+        estilo=estilo,
+    )
+
+
+def passo_simulacao(jogo: JogoState, dt: float) -> None:
+    dt = min(dt, 0.05)
+    if jogo.status != "jogando":
+        jogo.wing_phase += dt * 6.0
+        return
+
+    fase = fase_atual(jogo.score)
+    velocidade_atual = jogo.base_speed + jogo.score * 0.14
+
+    # Movimento suave em direção ao ponteiro / alvo (sentido vertical e horizontal contido)
+    dy = jogo.target_y - jogo.cat_y
+    dx = jogo.target_x - jogo.cat_x
+    jogo.cat_vy = dy * 9.0
+    jogo.cat_y += jogo.cat_vy * dt
+    jogo.cat_x += dx * 6.0 * dt
+
+    # Limites da tela
+    jogo.cat_y = max(34.0, min(HEIGHT - 34.0, jogo.cat_y))
+    jogo.cat_x = max(115.0, min(WIDTH - 55.0, jogo.cat_x))
+    jogo.wing_phase += dt * 18.0
+
+    # Pitbull branco com marrom persegue o gatinho
+    perseguicao_y = (jogo.cat_y - jogo.dog_y) * 3.1
+    jogo.dog_y += perseguicao_y * dt
+    jogo.dog_y = max(40.0, min(HEIGHT - 40.0, jogo.dog_y))
+    oscilacao_x = math.sin(time.time() * 4.0) * 14.0
+    jogo.dog_x = 46.0 + oscilacao_x
+
+    # Spawn de obstáculos coloridos
+    jogo.spawn_timer -= dt
+    intervalo = max(0.75, 1.55 - jogo.score * 0.025)
+    if jogo.spawn_timer <= 0:
+        jogo.obstaculos.append(criar_obstaculo(fase["numero"], velocidade_atual))
+        jogo.spawn_timer = intervalo
+
+    cat_rect = pygame.Rect(int(jogo.cat_x - 16), int(jogo.cat_y - 14), 32, 28)
+    dog_rect = pygame.Rect(int(jogo.dog_x - 22), int(jogo.dog_y - 16), 44, 32)
+
+    if cat_rect.colliderect(dog_rect):
+        jogo.status = "game_over"
+        jogo.motivo_morte = "O pitbull alcançou o gatinho!"
+        return
+
+    restantes: list[Obstaculo] = []
+    for obs in jogo.obstaculos:
+        obs.x -= velocidade_atual * 60.0 * dt
+        obs.y += obs.vy * 45.0 * dt
+        if obs.y < 30 or obs.y + obs.size > HEIGHT - 30:
+            obs.vy *= -1
+            obs.y = max(30.0, min(HEIGHT - 30.0 - obs.size, obs.y))
+
+        obs_rect = pygame.Rect(int(obs.x), int(obs.y), obs.size, obs.size)
+        if cat_rect.colliderect(obs_rect):
+            jogo.status = "game_over"
+            jogo.motivo_morte = "Colidiu com um obstáculo colorido!"
+            return
+
+        if not obs.passou and (obs.x + obs.size) < jogo.cat_x:
+            obs.passou = True
+            jogo.score += 1
+
+        if obs.x + obs.size > -40:
+            restantes.append(obs)
+
+    jogo.obstaculos = restantes
+
+
+def desenhar_cenario(surf: pygame.Surface, fase: dict, t: float) -> None:
+    surf.fill(fase["bg"])
+    num = fase["numero"]
+
+    if num == 1:  # Universo
+        rng = random.Random(42)
+        for _ in range(45):
+            sx = rng.randint(0, WIDTH - 1)
+            sy = rng.randint(0, HEIGHT - 1)
+            brilho = 140 + int(115 * math.sin(t * 2.5 + sx))
+            pygame.draw.circle(surf, (brilho, brilho, 255), (sx, sy), rng.choice([1, 2]))
+        pygame.draw.circle(surf, (85, 55, 145), (390, 120), 42)
+        pygame.draw.ellipse(surf, (165, 120, 220), (335, 112, 110, 18), 2)
+
+    elif num == 2:  # Japão
+        pygame.draw.circle(surf, (235, 70, 95), (380, 115), 48)
+        for i in range(5):
+            px = int((i * 120 - t * 20) % (WIDTH + 120)) - 60
+            pygame.draw.rect(surf, (22, 16, 30), (px, HEIGHT - 110, 75, 110))
+            pygame.draw.rect(surf, (180, 45, 65), (px - 10, HEIGHT - 118, 95, 10))
+
+    elif num == 3:  # Fazenda
+        pygame.draw.rect(surf, (125, 195, 235), (0, 0, WIDTH, HEIGHT - 95))
+        pygame.draw.rect(surf, (72, 138, 52), (0, HEIGHT - 95, WIDTH, 95))
+        pygame.draw.rect(surf, (185, 55, 45), (355, HEIGHT - 155, 65, 60))
+        pygame.draw.polygon(
+            surf,
+            (110, 30, 25),
+            [(348, HEIGHT - 155), (387, HEIGHT - 190), (427, HEIGHT - 155)],
+        )
+
+    elif num == 4:  # Rick and Morty
+        pygame.draw.circle(surf, (60, 225, 70), (385, 125), 46, 4)
+        pygame.draw.circle(surf, (150, 255, 120), (385, 125), 32, 3)
+        for i in range(6):
+            gx = (i * 95 + int(t * 30)) % WIDTH
+            pygame.draw.line(surf, (95, 245, 85), (gx, HEIGHT - 45), (gx + 12, HEIGHT), 3)
+
+
+def desenhar_obstaculos(surf: pygame.Surface, jogo: JogoState, fase_num: int) -> None:
+    for obs in jogo.obstaculos:
+        r = pygame.Rect(int(obs.x), int(obs.y), obs.size, obs.size)
+        pygame.draw.rect(surf, obs.cor, r, border_radius=6)
+        borda = (255, 255, 255) if fase_num != 4 else (130, 255, 70)
+        pygame.draw.rect(surf, borda, r, width=2, border_radius=6)
+
+        # Detalhe interno por fase
+        cx, cy = r.center
+        if fase_num == 1:
+            pygame.draw.circle(surf, (255, 255, 255), (cx, cy), 5)
+        elif fase_num == 2:
+            pygame.draw.line(surf, (255, 240, 245), (r.left + 6, cy), (r.right - 6, cy), 2)
+        elif fase_num == 3:
+            pygame.draw.line(surf, (120, 75, 25), (cx, r.top + 6), (cx, r.bottom - 6), 3)
+        elif fase_num == 4:
+            pygame.draw.circle(surf, (20, 40, 20), (cx, cy), max(4, obs.size // 4), 2)
+
+
+def desenhar_pitbull(surf: pygame.Surface, jogo: JogoState) -> None:
+    x, y = int(jogo.dog_x), int(jogo.dog_y)
+    branco = (245, 245, 248)
+    marrom = (138, 82, 42)
+    # Corpo musculoso branco
+    pygame.draw.ellipse(surf, branco, (x - 24, y - 13, 38, 25))
+    # Mancha marrom no dorso e orelha
+    pygame.draw.ellipse(surf, marrom, (x - 14, y - 12, 18, 13))
+    pygame.draw.ellipse(surf, branco, (x + 4, y - 17, 22, 20))
+    pygame.draw.polygon(surf, marrom, [(x + 8, y - 15), (x + 4, y - 25), (x + 15, y - 17)])
+    pygame.draw.polygon(surf, branco, [(x + 17, y - 15), (x + 22, y - 24), (x + 24, y - 14)])
+    # Olho bravo e focinho
+    pygame.draw.circle(surf, (210, 35, 35), (x + 17, y - 8), 3)
+    pygame.draw.circle(surf, (25, 25, 25), (x + 26, y - 6), 3)
+
+
+def desenhar_gato(surf: pygame.Surface, jogo: JogoState) -> None:
+    x, y = int(jogo.cat_x), int(jogo.cat_y)
+    skin = SKINS[jogo.skin_idx % len(SKINS)]
+    acc = ACESSORIOS[jogo.acessorio_idx % len(ACESSORIOS)]
+    corpo = skin["corpo"]
+    sombra = skin["sombra"]
+    orelha = skin["orelha"]
+
+    # Asinhas batendo
+    asa_y = int(math.sin(jogo.wing_phase) * 9)
+    pygame.draw.polygon(surf, (255, 255, 255), [(x - 4, y - 2), (x - 20, y - 18 + asa_y), (x - 10, y + 4)])
+    pygame.draw.polygon(surf, (255, 255, 255), [(x + 2, y - 2), (x - 12, y - 14 - asa_y), (x - 4, y + 5)])
+
+    # Corpo do gato
+    pygame.draw.ellipse(surf, corpo, (x - 16, y - 12, 32, 24))
+    if skin["id"] == "calico":
+        pygame.draw.ellipse(surf, sombra, (x - 12, y - 10, 13, 12))
+        pygame.draw.ellipse(surf, orelha, (x + 1, y - 6, 12, 11))
+
+    # Roupinha opcional (tecla B)
+    if acc == "roupinha_listrada":
+        pygame.draw.rect(surf, (55, 130, 245), (x - 12, y - 8, 24, 16), border_radius=5)
+        pygame.draw.line(surf, (255, 235, 90), (x - 11, y - 2), (x + 11, y - 2), 2)
+        pygame.draw.line(surf, (255, 235, 90), (x - 11, y + 4), (x + 11, y + 4), 2)
+
+    # Cabeça e orelhas
+    pygame.draw.circle(surf, corpo, (x + 8, y - 4), 12)
+    pygame.draw.polygon(surf, orelha, [(x + 1, y - 12), (x - 1, y - 23), (x + 8, y - 15)])
+    pygame.draw.polygon(surf, orelha, [(x + 11, y - 14), (x + 17, y - 23), (x + 19, y - 12)])
+
+    # Olhos
+    pygame.draw.circle(surf, (20, 20, 25), (x + 12, y - 5), 2)
+    if acc == "rostinho_fofo":
+        pygame.draw.circle(surf, (255, 120, 150), (x + 6, y - 1), 3)
+        pygame.draw.circle(surf, (255, 120, 150), (x + 16, y - 1), 3)
+
+    # Laço ou boné (tecla B)
+    if acc == "laco_vermelho":
+        pygame.draw.polygon(surf, (235, 45, 70), [(x + 8, y - 15), (x + 2, y - 20), (x + 2, y - 11)])
+        pygame.draw.polygon(surf, (235, 45, 70), [(x + 8, y - 15), (x + 14, y - 20), (x + 14, y - 11)])
+        pygame.draw.circle(surf, (255, 215, 80), (x + 8, y - 15), 3)
+    elif acc == "laco_estampado":
+        pygame.draw.polygon(surf, (150, 80, 240), [(x + 8, y - 15), (x + 2, y - 20), (x + 2, y - 11)])
+        pygame.draw.polygon(surf, (150, 80, 240), [(x + 8, y - 15), (x + 14, y - 20), (x + 14, y - 11)])
+        pygame.draw.circle(surf, (80, 240, 200), (x + 8, y - 15), 3)
+    elif acc == "bone_azul":
+        pygame.draw.rect(surf, (45, 115, 235), (x + 1, y - 17, 15, 7), border_radius=3)
+        pygame.draw.line(surf, (45, 115, 235), (x + 12, y - 13), (x + 23, y - 13), 3)
+
+
+def renderizar_frame(jogo: JogoState) -> Image.Image:
     pygame.init()
-except Exception:
-    PYGAME_AVAILABLE = False
+    surf = pygame.Surface((WIDTH, HEIGHT))
+    fonte_g = pygame.font.SysFont(None, 32)
+    fonte_p = pygame.font.SysFont(None, 22)
 
-st.set_page_config(
-    page_title="Troca de Roupa 3D - Moranguinho",
-    page_icon="🍓",
-    layout="centered",
-    initial_sidebar_state="collapsed",
+    fase = fase_atual(jogo.score)
+    desenhar_cenario(surf, fase, time.time())
+    desenhar_obstaculos(surf, jogo, fase["numero"])
+    desenhar_pitbull(surf, jogo)
+    desenhar_gato(surf, jogo)
+
+    # HUD: Placar e Fase
+    pygame.draw.rect(surf, (15, 18, 28), (0, 0, WIDTH, 36))
+    txt_pts = fonte_g.render(f"Pontos: {jogo.score}", True, (255, 255, 255))
+    txt_fase = fonte_p.render(f"Fase {fase['numero']}: {fase['nome']}", True, fase["accent"])
+    surf.blit(txt_pts, (12, 6))
+    surf.blit(txt_fase, (WIDTH - txt_fase.get_width() - 12, 10))
+
+    if jogo.status == "aguardando":
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 130))
+        surf.blit(overlay, (0, 0))
+        m1 = fonte_g.render("TOQUE PARA INICIAR", True, (255, 255, 255))
+        m2 = fonte_p.render("Use o ponteiro/controle para guiar o gatinho", True, (220, 230, 245))
+        surf.blit(m1, (WIDTH // 2 - m1.get_width() // 2, HEIGHT // 2 - 25))
+        surf.blit(m2, (WIDTH // 2 - m2.get_width() // 2, HEIGHT // 2 + 12))
+
+    elif jogo.status == "game_over":
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((25, 8, 12, 175))
+        surf.blit(overlay, (0, 0))
+        m1 = fonte_g.render("FIM DE JOGO", True, (255, 95, 110))
+        m2 = fonte_p.render(jogo.motivo_morte, True, (255, 255, 255))
+        m3 = fonte_p.render(f"Placar final: {jogo.score} pts", True, (255, 225, 110))
+        surf.blit(m1, (WIDTH // 2 - m1.get_width() // 2, HEIGHT // 2 - 45))
+        surf.blit(m2, (WIDTH // 2 - m2.get_width() // 2, HEIGHT // 2 - 10))
+        surf.blit(m3, (WIDTH // 2 - m3.get_width() // 2, HEIGHT // 2 + 18))
+
+    raw = pygame.image.tostring(surf, "RGB")
+    return Image.frombytes("RGB", (WIDTH, HEIGHT), raw)
+
+
+# --- INTERFACE STREAMLIT ---
+jogo = obter_jogo()
+agora = time.time()
+passo_simulacao(jogo, agora - jogo.last_tick)
+jogo.last_tick = agora
+
+st.title("🐱 Fly Cat — 4 Fases")
+
+# Iniciar ao tocar/clicar na tela
+if jogo.status == "aguardando":
+    if st.button("👆 Toque / Clique aqui para iniciar o jogo", use_container_width=True, type="primary"):
+        reiniciar_jogo()
+        st.rerun()
+
+# Renderização do frame atual
+frame_img = renderizar_frame(jogo)
+st.image(frame_img, use_container_width=True)
+
+# Controles de direção (ponteiro / toque / setas) e customização (A / B)
+col1, col2, col3 = st.columns(3)
+with col1:
+    if st.button("⬆️ Cima (↑)", use_container_width=True):
+        jogo.target_y = max(40.0, jogo.target_y - 65.0)
+        if jogo.status == "aguardando":
+            reiniciar_jogo()
+        st.rerun()
+with col2:
+    if st.button("⬇️ Baixo (↓)", use_container_width=True):
+        jogo.target_y = min(HEIGHT - 40.0, jogo.target_y + 65.0)
+        if jogo.status == "aguardando":
+            reiniciar_jogo()
+        st.rerun()
+with col3:
+    if st.button("➡️ Avançar (→)", use_container_width=True):
+        jogo.target_x = min(WIDTH - 60.0, jogo.target_x + 45.0)
+        st.rerun()
+
+# Ajuste fino do ponteiro (simula posição Y/X do ponteiro na tela)
+ponteiro_y = st.slider(
+    "🎯 Posição vertical do ponteiro / toque (controla o sentido do gatinho)",
+    min_value=35,
+    max_value=HEIGHT - 35,
+    value=int(jogo.target_y),
 )
+if abs(ponteiro_y - jogo.target_y) > 2:
+    jogo.target_y = float(ponteiro_y)
+    if jogo.status == "aguardando":
+        reiniciar_jogo()
 
-st.markdown(
-    """
-    <style>
-        .block-container {
-            padding-top: 0.85rem;
-            padding-bottom: 0.85rem;
-            max-width: 900px;
-        }
-        #MainMenu {visibility: hidden;}
-        footer {visibility: hidden;}
-        header {visibility: hidden;}
-        body { background-color: #1b0e22; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+c_skin, c_acc = st.columns(2)
+with c_skin:
+    if st.button("🎨 Tecla A — Trocar cor/skin do gato", use_container_width=True):
+        jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
+        st.rerun()
+with c_acc:
+    if st.button("🎀 Tecla B — Trocar acessório/estampa", use_container_width=True):
+        jogo.acessorio_idx = (jogo.acessorio_idx + 1) % len(ACESSORIOS)
+        st.rerun()
 
+skin_atual = SKINS[jogo.skin_idx % len(SKINS)]["nome"]
+acc_atual = ACESSORIOS[jogo.acessorio_idx % len(ACESSORIOS)]
+st.caption(f"Skin atual: **{skin_atual}** | Acessório (`B`): **{acc_atual}**")
 
-def to_hex(rgb: tuple[int, int, int]) -> str:
-    """Valida e converte RGB usando pygame.Color quando disponível."""
-    if PYGAME_AVAILABLE:
-        c = pygame.Color(*rgb)
-        return f"#{c.r:02x}{c.g:02x}{c.b:02x}"
-    return "#{:02x}{:02x}{:02x}".format(*rgb)
+# Tela de Fim de Jogo + botão de reiniciar
+if jogo.status == "game_over":
+    st.error(f"**Fim de jogo!** {jogo.motivo_morte} — Placar final: **{jogo.score}**")
+    if st.button("🔄 Reiniciar Jogo", use_container_width=True, type="primary"):
+        reiniciar_jogo()
+        st.rerun()
 
-
-def gerar_config_3d() -> dict:
-    """Define personagens, cenários e itens com estampas temáticas do universo Moranguinho."""
-    personagens = [
-        {
-            "id": "moranguinho",
-            "nome": "Moranguinho",
-            "fruta": "🍓",
-            "pele": to_hex((255, 224, 206)),
-            "cabelo": to_hex((244, 63, 94)),
-            "roupa_padrao": 0,
-        },
-        {
-            "id": "framboesa",
-            "nome": "Framboesa",
-            "fruta": "🫐",
-            "pele": to_hex((252, 214, 193)),
-            "cabelo": to_hex((168, 85, 247)),
-            "roupa_padrao": 1,
-        },
-        {
-            "id": "laranjinha",
-            "nome": "Laranjinha",
-            "fruta": "🍊",
-            "pele": to_hex((245, 196, 162)),
-            "cabelo": to_hex((249, 115, 22)),
-            "roupa_padrao": 2,
-        },
-        {
-            "id": "tortinha_de_limao",
-            "nome": "Tortinha de Limão",
-            "fruta": "🍋",
-            "pele": to_hex((255, 228, 212)),
-            "cabelo": to_hex((132, 204, 22)),
-            "roupa_padrao": 3,
-        },
-    ]
-
-    cenarios = [
-        {
-            "id": "pomar_morangos",
-            "nome": "Pomar de Morangos",
-            "icone": "🍓",
-            "fundo": to_hex((255, 228, 238)),
-            "chao": to_hex((134, 239, 172)),
-            "acento": to_hex((244, 63, 94)),
-        },
-        {
-            "id": "confeitaria_doce",
-            "nome": "Confeitaria Doce",
-            "icone": "🧁",
-            "fundo": to_hex((243, 232, 255)),
-            "chao": to_hex((251, 207, 232)),
-            "acento": to_hex((168, 85, 247)),
-        },
-        {
-            "id": "jardim_citrico",
-            "nome": "Jardim Cítrico",
-            "icone": "🍋",
-            "fundo": to_hex((254, 249, 195)),
-            "chao": to_hex((163, 230, 53)),
-            "acento": to_hex((249, 115, 22)),
-        },
-        {
-            "id": "casinha_bosque",
-            "nome": "Casinha do Bosque",
-            "icone": "🏡",
-            "fundo": to_hex((224, 242, 254)),
-            "chao": to_hex((74, 222, 128)),
-            "acento": to_hex((239, 68, 68)),
-        },
-    ]
-
-    roupas = [
-        {"id": "vestido_morango", "nome": "Vestido Morango Poá", "cor": "#fb7185", "estampa": "morango_poa"},
-        {"id": "jardineira_framboesa", "nome": "Jardineira Framboesa", "cor": "#c084fc", "estampa": "framboesa_xadrez"},
-        {"id": "conjunto_laranja", "nome": "Conjunto Laranjinha", "cor": "#fb923c", "estampa": "citrico_listras"},
-        {"id": "vestido_limao", "nome": "Vestido Tortinha Limão", "cor": "#a3e635", "estampa": "merengue_poa"},
-        {"id": "bata_estrelada", "nome": "Bata Estrelada Doce", "cor": "#f472b6", "estampa": "estrelas"},
-    ]
-
-    cabelos = [
-        {"id": "maria_chiquinha", "nome": "Maria-Chiquinha", "estilo": "pigtails", "item": "🍓", "estampa": "morango_poa"},
-        {"id": "cachos_doces", "nome": "Cachos de Framboesa", "estilo": "curls", "item": "🎀", "estampa": "framboesa_xadrez"},
-        {"id": "trancas_citricas", "nome": "Tranças Cítricas", "estilo": "braids", "item": "🌼", "estampa": "citrico_listras"},
-        {"id": "coques_merengue", "nome": "Coques Merengue", "estilo": "buns", "item": "🍋", "estampa": "merengue_poa"},
-    ]
-
-    maquiagens = [
-        {"id": "natural", "nome": "Natural", "blush": "#fb7185", "opacidade": 0.15, "batom": "#e11d48", "estampa": "natural"},
-        {"id": "blush_morango", "nome": "Blush Morango & Gloss", "blush": "#f43f5e", "opacidade": 0.65, "batom": "#f43f5e", "estampa": "morango_poa"},
-        {"id": "sombra_amora", "nome": "Sombra Amora & Brilho", "blush": "#c084fc", "opacidade": 0.60, "batom": "#be185d", "estampa": "framboesa_xadrez"},
-        {"id": "pessego_citrico", "nome": "Pêssego Cítrico", "blush": "#fb923c", "opacidade": 0.65, "batom": "#ea580c", "estampa": "citrico_listras"},
-        {"id": "limao_estrelado", "nome": "Fresh Limão & Estrelas", "blush": "#a3e635", "opacidade": 0.55, "batom": "#db2777", "estampa": "estrelas"},
-    ]
-
-    rostos = [
-        {"id": "sorriso_doce", "nome": "Sorriso Doce", "expressao": "smile", "estampa": "morango_poa"},
-        {"id": "olhos_estrela", "nome": "Olhos Brilhantes", "expressao": "sparkle", "estampa": "estrelas"},
-        {"id": "expressao_fofa", "nome": "Expressão Fofa", "expressao": "cute_o", "estampa": "merengue_poa"},
-        {"id": "piscadinha", "nome": "Piscadinha Charmosa", "expressao": "wink", "estampa": "framboesa_xadrez"},
-    ]
-
-    acessorios = [
-        {"id": "chapeu_morango", "nome": "Chapéu Moranguinho", "tipo": "chapeu", "cor": "#ef4444", "estampa": "morango_poa"},
-        {"id": "laco_fita", "nome": "Laço de Fita", "tipo": "laco", "cor": "#ec4899", "estampa": "framboesa_xadrez"},
-        {"id": "oculos_doce", "nome": "Óculos Doce", "tipo": "oculos", "cor": "#f59e0b", "estampa": "citrico_listras"},
-        {"id": "colar_frutas", "nome": "Colar Estrelado", "tipo": "colar", "cor": "#fde047", "estampa": "estrelas"},
-    ]
-
-    return {
-        "personagens": personagens,
-        "cenarios": cenarios,
-        "roupas": roupas,
-        "cabelos": cabelos,
-        "maquiagens": maquiagens,
-        "rostos": rostos,
-        "acessorios": acessorios,
-    }
-
-
-def montar_html_3d(config_json: str) -> str:
-    """Monta o jogo 3D com esqueleto humano articulado em Three.js."""
-    linhas = [
-        "<!DOCTYPE html>",
-        "<html lang='pt-BR'>",
-        "<head>",
-        "<meta charset='UTF-8' />",
-        "<meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no' />",
-        "<style>",
-        "* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }",
-        "body { background: #1b0e22; color: #fff1f2; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 8px; }",
-        ".shell { width: 100%; max-width: 860px; background: #2c1535; border: 2px solid #9d174d; border-radius: 16px; padding: 12px; box-shadow: 0 14px 36px rgba(0,0,0,0.5); }",
-        ".header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }",
-        ".brand { font-size: 17px; font-weight: 800; color: #fda4af; }",
-        ".steps { display: flex; gap: 6px; flex-wrap: wrap; }",
-        ".step-btn { padding: 5px 11px; border-radius: 999px; border: 1px solid #be185d; background: #4a1942; color: #fbcfe8; font-size: 12px; font-weight: 700; cursor: pointer; }",
-        ".step-btn.active { background: #f43f5e; color: #ffffff; border-color: #fda4af; }",
-        ".grid { display: grid; grid-template-columns: 1fr 275px; gap: 12px; align-items: start; }",
-        "@media (max-width: 740px) { .grid { grid-template-columns: 1fr; } }",
-        ".viewport-box { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; border: 2px solid #f472b6; background: #ffe4ee; touch-action: none; }",
-        "#threeCanvas { width: 100%; height: 100%; display: block; }",
-        "#hairOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }",
-        ".hud-tag { position: absolute; left: 10px; bottom: 10px; background: rgba(28, 13, 36, 0.82); color: #fce7f3; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 8px; pointer-events: none; }",
-        ".sidebar { background: #1c0d24; border: 1px solid #9d174d; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }",
-        ".sidebar h3 { font-size: 14px; color: #fbcfe8; border-bottom: 1px solid #831843; padding-bottom: 5px; }",
-        ".tabs { display: flex; flex-wrap: wrap; gap: 4px; }",
-        ".tab { flex: 1 0 30%; padding: 6px 4px; border-radius: 8px; border: 1px solid #9d174d; background: #2e153b; color: #fce7f3; font-size: 11px; font-weight: 700; cursor: pointer; }",
-        ".tab.active { background: #ec4899; color: #ffffff; border-color: #fbcfe8; }",
-        ".list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }",
-        ".item-btn { text-align: left; padding: 7px 9px; border-radius: 8px; border: 1px solid #701a75; background: #291233; color: #fff1f2; font-size: 12px; font-weight: 600; cursor: pointer; }",
-        ".item-btn.active { background: #db2777; border-color: #fdf2f8; color: #ffffff; }",
-        ".tip { font-size: 11px; color: #f9a8d4; line-height: 1.35; background: #291233; padding: 7px; border-radius: 8px; border: 1px dashed #be185d; }",
-        ".btns { display: flex; gap: 6px; flex-wrap: wrap; }",
-        ".btn-go { flex: 1; padding: 9px 12px; border-radius: 10px; border: none; background: #10b981; color: #052e16; font-weight: 800; font-size: 13px; cursor: pointer; text-align: center; text-decoration: none; }",
-        ".btn-go:hover { background: #34d399; }",
-        ".btn-alt { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid #f472b6; background: #4a1942; color: #ffffff; font-weight: 700; font-size: 12px; cursor: pointer; }",
-        ".modal { position: absolute; inset: 0; background: rgba(24, 9, 31, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; z-index: 10; }",
-        ".hidden { display: none !important; }",
-        ".modal img { max-width: 85%; max-height: 62%; border-radius: 10px; border: 3px solid #fda4af; }",
-        "</style>",
-        "</head>",
-        "<body>",
-        "<div class='shell'>",
-        "  <div class='header'>",
-        "    <div class='brand'>🍓 Universo Moranguinho 3D (Esqueleto Humano)</div>",
-        "    <div class='steps'>",
-        "      <button class='step-btn active' id='stChar'>1. Personagem</button>",
-        "      <button class='step-btn' id='stScene'>2. Cenário</button>",
-        "      <button class='step-btn' id='stEdit'>3. Editar 3D</button>",
-        "    </div>",
-        "  </div>",
-        "  <div class='grid'>",
-        "    <div class='viewport-box' id='vpBox'>",
-        "      <canvas id='threeCanvas' width='640' height='480'></canvas>",
-        "      <canvas id='hairOverlay' width='640' height='480'></canvas>",
-        "      <div class='hud-tag' id='hudTag'>Carregando esqueleto humano 3D...</div>",
-        "      <div class='modal hidden' id='photoModal'>",
-        "        <div style='font-size:17px;font-weight:800;color:#fda4af;'>📸 Foto da Personagem 3D!</div>",
-        "        <img id='photoImg' alt='Foto final da personagem' />",
-        "        <div class='btns'>",
-        "          <a id='dlBtn' download='moranguinho-3d.png' class='btn-go'>Baixar Foto</a>",
-        "          <button class='btn-alt' id='closePhotoBtn'>Continuar Editando</button>",
-        "          <button class='btn-alt' id='resetGameBtn'>Novo Visual</button>",
-        "        </div>",
-        "      </div>",
-        "    </div>",
-        "    <div class='sidebar'>",
-        "      <h3 id='sideTitle'>1. Escolha a Personagem</h3>",
-        "      <div class='tabs hidden' id='editTabs'>",
-        "        <button class='tab active' data-tab='roupa'>Roupa</button>",
-        "        <button class='tab' data-tab='cabelo'>Cabelo</button>",
-        "        <button class='tab' data-tab='maquiagem'>Make</button>",
-        "        <button class='tab' data-tab='rosto'>Rosto</button>",
-        "        <button class='tab' data-tab='acessorio'>Acessório</button>",
-        "      </div>",
-        "      <div class='list' id='optList'></div>",
-        "      <div class='tip'>",
-        "        <b>Mouse / Touch:</b> pincel de maquiagem no rosto 3D e arraste o item de cabelo.<br/>",
-        "        <b>Tecla A:</b> alterna opções &amp; estampas temáticas.<br/>",
-        "        <b>Tecla B:</b> muda a personagem em 3D.",
-        "      </div>",
-        "      <div class='btns'>",
-        "        <button class='btn-alt' id='nextBtn'>Próximo ▶</button>",
-        "        <button class='btn-go' id='snapBtn'>📸 Tirar Foto</button>",
-        "      </div>",
-        "    </div>",
-        "  </div>",
-        "</div>",
-        "<script type='module'>",
-        "import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';",
-        f"const CONFIG = {config_json};",
-        "const canvas = document.getElementById('threeCanvas');",
-        "const overlay = document.getElementById('hairOverlay');",
-        "const octx = overlay.getContext('2d');",
-        "const vpBox = document.getElementById('vpBox');",
-        "const W = canvas.width, H = canvas.height;",
-        "const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });",
-        "renderer.setSize(W, H, false);",
-        "renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));",
-        "const scene = new THREE.Scene();",
-        "const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 100);",
-        "camera.position.set(0, 1.35, 4.9);",
-        "camera.lookAt(0, 1.15, 0);",
-        "scene.add(new THREE.AmbientLight(0xffffff, 0.92));",
-        "const dirLight = new THREE.DirectionalLight(0xfff1f2, 1.15);",
-        "dirLight.position.set(3, 5, 4);",
-        "scene.add(dirLight);",
-        "let stage = 'char';",
-        "let activeTab = 'roupa';",
-        "let charIdx = 0, sceneIdx = 0, roupaIdx = 0, cabeloIdx = 0, makeIdx = 1, rostoIdx = 0, accIdx = 0;",
-        "let yaw = 0, isDraggingOrbit = false, isDraggingHair = false, isPainting = false;",
-        "let lastPtr = { x: 0, y: 0 };",
-        "let hairItemPos = { x: W * 0.62, y: H * 0.22 };",
-        "let makeupDots = [];",
-        "const raycaster = new THREE.Raycaster();",
-        "const ndc = new THREE.Vector2();",
-        "function createPatternTexture(baseColor, estampa) {",
-        "  const c = document.createElement('canvas');",
-        "  c.width = 256; c.height = 256;",
-        "  const g = c.getContext('2d');",
-        "  g.fillStyle = baseColor;",
-        "  g.fillRect(0, 0, 256, 256);",
-        "  if (estampa === 'morango_poa' || estampa === 'merengue_poa') {",
-        "    g.fillStyle = '#fff1f2';",
-        "    for (let x = 24; x < 256; x += 56) {",
-        "      for (let y = 24; y < 256; y += 56) {",
-        "        g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill();",
-        "      }",
-        "    }",
-        "  } else if (estampa === 'framboesa_xadrez') {",
-        "    g.strokeStyle = 'rgba(255,255,255,0.65)'; g.lineWidth = 5;",
-        "    for (let x = 0; x <= 256; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }",
-        "    for (let y = 0; y <= 256; y += 42) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }",
-        "  } else if (estampa === 'citrico_listras') {",
-        "    g.fillStyle = '#fef08a';",
-        "    for (let y = 0; y < 256; y += 48) { g.fillRect(0, y, 256, 14); }",
-        "  } else if (estampa === 'estrelas') {",
-        "    g.fillStyle = '#fde047'; g.font = '24px serif';",
-        "    for (let x = 20; x < 256; x += 64) { for (let y = 32; y < 256; y += 64) { g.fillText('✦', x, y); } }",
-        "  }",
-        "  const tex = new THREE.CanvasTexture(c);",
-        "  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;",
-        "  return tex;",
-        "}",
-        "const floorMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.8 });",
-        "const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(4.5, 48), floorMat);",
-        "floorMesh.rotation.x = -Math.PI / 2;",
-        "scene.add(floorMesh);",
-        "// Esqueleto humano hierárquico (ossos / articulações)",
-        "const rigRoot = new THREE.Group();",
-        "rigRoot.position.set(0, 0.88, 0);",
-        "scene.add(rigRoot);",
-        "const boneHips = new THREE.Bone(); boneHips.position.set(0, 0, 0);",
-        "const boneSpine = new THREE.Bone(); boneSpine.position.set(0, 0.36, 0);",
-        "const boneNeck = new THREE.Bone(); boneNeck.position.set(0, 0.38, 0);",
-        "const boneHead = new THREE.Bone(); boneHead.position.set(0, 0.24, 0);",
-        "boneHips.add(boneSpine); boneSpine.add(boneNeck); boneNeck.add(boneHead);",
-        "const boneShoulderL = new THREE.Bone(); boneShoulderL.position.set(-0.34, 0.30, 0);",
-        "const boneElbowL = new THREE.Bone(); boneElbowL.position.set(-0.32, -0.06, 0);",
-        "boneSpine.add(boneShoulderL); boneShoulderL.add(boneElbowL);",
-        "const boneShoulderR = new THREE.Bone(); boneShoulderR.position.set(0.34, 0.30, 0);",
-        "const boneElbowR = new THREE.Bone(); boneElbowR.position.set(0.32, -0.06, 0);",
-        "boneSpine.add(boneShoulderR); boneShoulderR.add(boneElbowR);",
-        "const boneHipL = new THREE.Bone(); boneHipL.position.set(-0.16, -0.04, 0);",
-        "const boneKneeL = new THREE.Bone(); boneKneeL.position.set(0, -0.40, 0);",
-        "boneHips.add(boneHipL); boneHipL.add(boneKneeL);",
-        "const boneHipR = new THREE.Bone(); boneHipR.position.set(0.16, -0.04, 0);",
-        "const boneKneeR = new THREE.Bone(); boneKneeR.position.set(0, -0.40, 0);",
-        "boneHips.add(boneHipR); boneHipR.add(boneKneeR);",
-        "rigRoot.add(boneHips);",
-        "const skinMat = new THREE.MeshStandardMaterial({ color: 0xffe0ce, roughness: 0.65 });",
-        "const dressMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.6 });",
-        "const hairMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.55 });",
-        "const accMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });",
-        "// Tronco e vestido ligados ao osso da coluna",
-        "const torsoMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.42, 24), skinMat);",
-        "torsoMesh.position.set(0, 0.18, 0);",
-        "boneSpine.add(torsoMesh);",
-        "const dressMesh = new THREE.Mesh(new THREE.ConeGeometry(0.66, 0.72, 32), dressMat);",
-        "dressMesh.position.set(0, -0.18, 0);",
-        "boneSpine.add(dressMesh);",
-        "// Braços e pernas articulados pelo esqueleto",
-        "const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.24, 8, 16), skinMat);",
-        "armL.position.set(-0.16, -0.04, 0); armL.rotation.z = 0.25;",
-        "boneShoulderL.add(armL);",
-        "const forearmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 8, 16), skinMat);",
-        "forearmL.position.set(-0.04, -0.14, 0.06);",
-        "boneElbowL.add(forearmL);",
-        "const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.24, 8, 16), skinMat);",
-        "armR.position.set(0.16, -0.04, 0); armR.rotation.z = -0.25;",
-        "boneShoulderR.add(armR);",
-        "const forearmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 8, 16), skinMat);",
-        "forearmR.position.set(0.04, -0.14, 0.06);",
-        "boneElbowR.add(forearmR);",
-        "const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 8, 16), skinMat);",
-        "legL.position.set(0, -0.20, 0);",
-        "boneHipL.add(legL);",
-        "const shinL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.32, 8, 16), skinMat);",
-        "shinL.position.set(0, -0.18, 0);",
-        "boneKneeL.add(shinL);",
-        "const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 8, 16), skinMat);",
-        "legR.position.set(0, -0.20, 0);",
-        "boneHipR.add(legR);",
-        "const shinR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.32, 8, 16), skinMat);",
-        "shinR.position.set(0, -0.18, 0);",
-        "boneKneeR.add(shinR);",
-        "// Cabeça, cabelo e rosto ligados ao osso da cabeça",
-        "const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 32), skinMat);",
-        "headMesh.position.set(0, 0.28, 0);",
-        "boneHead.add(headMesh);",
-        "const hairCapMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 32, 32, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);",
-        "hairCapMesh.position.set(0, 0.32, -0.02); hairCapMesh.rotation.x = -0.15;",
-        "boneHead.add(hairCapMesh);",
-        "const leftHairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 20), hairMat);",
-        "leftHairMesh.position.set(-0.46, 0.22, 0);",
-        "boneHead.add(leftHairMesh);",
-        "const rightHairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 20), hairMat);",
-        "rightHairMesh.position.set(0.46, 0.22, 0);",
-        "boneHead.add(rightHairMesh);",
-        "const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 16), new THREE.MeshBasicMaterial({ color: 0x1f2937 }));",
-        "eyeL.position.set(-0.14, 0.30, 0.38);",
-        "boneHead.add(eyeL);",
-        "const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 16), new THREE.MeshBasicMaterial({ color: 0x1f2937 }));",
-        "eyeR.position.set(0.14, 0.30, 0.38);",
-        "boneHead.add(eyeR);",
-        "const blushL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.6 }));",
-        "blushL.position.set(-0.21, 0.20, 0.36); blushL.scale.set(1.2, 0.7, 0.4);",
-        "boneHead.add(blushL);",
-        "const blushR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.6 }));",
-        "blushR.position.set(0.21, 0.20, 0.36); blushR.scale.set(1.2, 0.7, 0.4);",
-        "boneHead.add(blushR);",
-        "const mouthMesh = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.02, 10, 24, Math.PI), new THREE.MeshBasicMaterial({ color: 0xe11d48 }));",
-        "mouthMesh.position.set(0, 0.12, 0.40); mouthMesh.rotation.x = Math.PI;",
-        "boneHead.add(mouthMesh);",
-        "const accMesh = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.26, 24), accMat);",
-        "accMesh.position.set(0, 0.74, 0.03);",
-        "boneHead.add(accMesh);",
-        "const propsGroup = new THREE.Group();",
-        "scene.add(propsGroup);",
-        "function rebuildSceneProps() {",
-        "  while (propsGroup.children.length > 0) propsGroup.remove(propsGroup.children[0]);",
-        "  const sc = CONFIG.cenarios[sceneIdx];",
-        "  scene.background = new THREE.Color(sc.fundo);",
-        "  floorMat.color.set(sc.chao);",
-        "  const propMat = new THREE.MeshStandardMaterial({ color: sc.acento });",
-        "  const coords = [[-1.9, 0.25, -1.0], [1.9, 0.25, -1.0], [-1.4, 0.2, 1.1], [1.4, 0.2, 1.1]];",
-        "  coords.forEach(function(pt) {",
-        "    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), propMat);",
-        "    m.position.set(pt[0], pt[1], pt[2]);",
-        "    propsGroup.add(m);",
-        "  });",
-        "}",
-        "function syncVisuals() {",
-        "  const ch = CONFIG.personagens[charIdx];",
-        "  const sc = CONFIG.cenarios[sceneIdx];",
-        "  const rp = CONFIG.roupas[roupaIdx];",
-        "  const cb = CONFIG.cabelos[cabeloIdx];",
-        "  const mk = CONFIG.maquiagens[makeIdx];",
-        "  const rs = CONFIG.rostos[rostoIdx];",
-        "  const ac = CONFIG.acessorios[accIdx];",
-        "  skinMat.color.set(ch.pele);",
-        "  dressMat.map = createPatternTexture(rp.cor, rp.estampa);",
-        "  dressMat.color.set('#ffffff'); dressMat.needsUpdate = true;",
-        "  hairMat.color.set(ch.cabelo);",
-        "  if (cb.estilo === 'buns') { leftHairMesh.position.set(-0.36, 0.62, 0); rightHairMesh.position.set(0.36, 0.62, 0); }",
-        "  else { leftHairMesh.position.set(-0.46, 0.22, 0); rightHairMesh.position.set(0.46, 0.22, 0); }",
-        "  blushL.material.color.set(mk.blush); blushR.material.color.set(mk.blush);",
-        "  blushL.material.opacity = mk.opacidade; blushR.material.opacity = mk.opacidade;",
-        "  mouthMesh.material.color.set(mk.batom);",
-        "  eyeR.scale.y = (rs.expressao === 'wink') ? 0.15 : 1.0;",
-        "  accMat.map = createPatternTexture(ac.cor, ac.estampa);",
-        "  accMat.color.set('#ffffff'); accMat.needsUpdate = true;",
-        "  document.getElementById('hudTag').textContent = ch.fruta + ' ' + ch.nome + ' | ' + sc.icone + ' ' + sc.nome + ' | ' + rp.nome + ' [' + rp.estampa + ']';",
-        "}",
-        "function getArr(tab) {",
-        "  if (tab === 'roupa') return CONFIG.roupas;",
-        "  if (tab === 'cabelo') return CONFIG.cabelos;",
-        "  if (tab === 'maquiagem') return CONFIG.maquiagens;",
-        "  if (tab === 'rosto') return CONFIG.rostos;",
-        "  return CONFIG.acessorios;",
-        "}",
-        "function getIdx(tab) {",
-        "  if (tab === 'roupa') return roupaIdx;",
-        "  if (tab === 'cabelo') return cabeloIdx;",
-        "  if (tab === 'maquiagem') return makeIdx;",
-        "  if (tab === 'rosto') return rostoIdx;",
-        "  return accIdx;",
-        "}",
-        "function setIdx(tab, val) {",
-        "  if (tab === 'roupa') roupaIdx = val;",
-        "  else if (tab === 'cabelo') cabeloIdx = val;",
-        "  else if (tab === 'maquiagem') makeIdx = val;",
-        "  else if (tab === 'rosto') rostoIdx = val;",
-        "  else accIdx = val;",
-        "}",
-        "function renderSidebar() {",
-        "  const listEl = document.getElementById('optList');",
-        "  const titleEl = document.getElementById('sideTitle');",
-        "  const tabsEl = document.getElementById('editTabs');",
-        "  document.getElementById('stChar').classList.toggle('active', stage === 'char');",
-        "  document.getElementById('stScene').classList.toggle('active', stage === 'scene');",
-        "  document.getElementById('stEdit').classList.toggle('active', stage === 'edit');",
-        "  tabsEl.classList.toggle('hidden', stage !== 'edit');",
-        "  listEl.innerHTML = '';",
-        "  if (stage === 'char') {",
-        "    titleEl.textContent = '1. Escolha a Personagem';",
-        "    CONFIG.personagens.forEach(function(p, i) {",
-        "      const b = document.createElement('button');",
-        "      b.className = 'item-btn' + (i === charIdx ? ' active' : '');",
-        "      b.textContent = p.fruta + ' ' + p.nome;",
-        "      b.onclick = function() { charIdx = i; roupaIdx = p.roupa_padrao; syncVisuals(); renderSidebar(); };",
-        "      listEl.appendChild(b);",
-        "    });",
-        "  } else if (stage === 'scene') {",
-        "    titleEl.textContent = '2. Escolha o Cenário';",
-        "    CONFIG.cenarios.forEach(function(s, i) {",
-        "      const b = document.createElement('button');",
-        "      b.className = 'item-btn' + (i === sceneIdx ? ' active' : '');",
-        "      b.textContent = s.icone + ' ' + s.nome;",
-        "      b.onclick = function() { sceneIdx = i; rebuildSceneProps(); syncVisuals(); renderSidebar(); };",
-        "      listEl.appendChild(b);",
-        "    });",
-        "  } else {",
-        "    titleEl.textContent = '3. Editar (' + activeTab.toUpperCase() + ')';",
-        "    const arr = getArr(activeTab); const cur = getIdx(activeTab);",
-        "    arr.forEach(function(item, i) {",
-        "      const b = document.createElement('button');",
-        "      b.className = 'item-btn' + (i === cur ? ' active' : '');",
-        "      b.textContent = item.nome + ' [' + item.estampa + ']';",
-        "      b.onclick = function() { setIdx(activeTab, i); syncVisuals(); renderSidebar(); };",
-        "      listEl.appendChild(b);",
-        "    });",
-        "  }",
-        "}",
-        "document.getElementById('stChar').onclick = function() { stage = 'char'; renderSidebar(); };",
-        "document.getElementById('stScene').onclick = function() { stage = 'scene'; renderSidebar(); };",
-        "document.getElementById('stEdit').onclick = function() { stage = 'edit'; renderSidebar(); };",
-        "document.querySelectorAll('.tab').forEach(function(tb) {",
-        "  tb.onclick = function() {",
-        "    document.querySelectorAll('.tab').forEach(function(x) { x.classList.remove('active'); });",
-        "    tb.classList.add('active');",
-        "    activeTab = tb.getAttribute('data-tab');",
-        "    stage = 'edit';",
-        "    renderSidebar();",
-        "  };",
-        "});",
-        "document.getElementById('nextBtn').onclick = function() {",
-        "  if (stage === 'char') stage = 'scene';",
-        "  else if (stage === 'scene') stage = 'edit';",
-        "  else { takeSnapshot(); return; }",
-        "  renderSidebar();",
-        "};",
-        "window.addEventListener('keydown', function(e) {",
-        "  if (e.key === 'a' || e.key === 'A') {",
-        "    stage = 'edit';",
-        "    const arr = getArr(activeTab);",
-        "    setIdx(activeTab, (getIdx(activeTab) + 1) % arr.length);",
-        "    syncVisuals(); renderSidebar();",
-        "  } else if (e.key === 'b' || e.key === 'B') {",
-        "    charIdx = (charIdx + 1) % CONFIG.personagens.length;",
-        "    syncVisuals(); renderSidebar();",
-        "  }",
-        "});",
-        "function ptrPos(e) {",
-        "  const r = vpBox.getBoundingClientRect();",
-        "  return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };",
-        "}",
-        "function paintMakeupAt(px, py) {",
-        "  ndc.x = (px / W) * 2 - 1;",
-        "  ndc.y = -(py / H) * 2 + 1;",
-        "  raycaster.setFromCamera(ndc, camera);",
-        "  const hits = raycaster.intersectObject(headMesh, false);",
-        "  if (hits.length > 0) {",
-        "    const mk = CONFIG.maquiagens[makeIdx];",
-        "    makeupDots.push({ x: px, y: py, color: mk.blush });",
-        "    if (makeupDots.length > 75) makeupDots.shift();",
-        "  }",
-        "}",
-        "vpBox.addEventListener('pointerdown', function(e) {",
-        "  const p = ptrPos(e); lastPtr = p;",
-        "  if (Math.hypot(p.x - hairItemPos.x, p.y - hairItemPos.y) < 34) { isDraggingHair = true; return; }",
-        "  if (stage === 'edit' && (activeTab === 'maquiagem' || activeTab === 'rosto')) { isPainting = true; paintMakeupAt(p.x, p.y); return; }",
-        "  isDraggingOrbit = true;",
-        "});",
-        "vpBox.addEventListener('pointermove', function(e) {",
-        "  const p = ptrPos(e);",
-        "  if (isDraggingHair) { hairItemPos.x = Math.max(30, Math.min(W - 30, p.x)); hairItemPos.y = Math.max(30, Math.min(H - 50, p.y)); }",
-        "  else if (isPainting) { paintMakeupAt(p.x, p.y); }",
-        "  else if (isDraggingOrbit) { yaw += (p.x - lastPtr.x) * 0.012; }",
-        "  lastPtr = p;",
-        "});",
-        "window.addEventListener('pointerup', function() { isDraggingHair = false; isPainting = false; isDraggingOrbit = false; });",
-        "function drawOverlay2D() {",
-        "  octx.clearRect(0, 0, W, H);",
-        "  makeupDots.forEach(function(d) {",
-        "    octx.fillStyle = d.color; octx.globalAlpha = 0.45;",
-        "    octx.beginPath(); octx.arc(d.x, d.y, 8, 0, Math.PI * 2); octx.fill();",
-        "  });",
-        "  octx.globalAlpha = 1.0;",
-        "  const cb = CONFIG.cabelos[cabeloIdx];",
-        "  octx.font = '26px serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';",
-        "  octx.fillText(cb.item, hairItemPos.x, hairItemPos.y);",
-        "}",
-        "function takeSnapshot() {",
-        "  renderer.render(scene, camera);",
-        "  drawOverlay2D();",
-        "  const out = document.createElement('canvas');",
-        "  out.width = W; out.height = H;",
-        "  const outCtx = out.getContext('2d');",
-        "  outCtx.drawImage(canvas, 0, 0, W, H);",
-        "  outCtx.drawImage(overlay, 0, 0, W, H);",
-        "  const url = out.toDataURL('image/png');",
-        "  document.getElementById('photoImg').src = url;",
-        "  document.getElementById('dlBtn').href = url;",
-        "  document.getElementById('photoModal').classList.remove('hidden');",
-        "}",
-        "document.getElementById('snapBtn').onclick = takeSnapshot;",
-        "document.getElementById('closePhotoBtn').onclick = function() { document.getElementById('photoModal').classList.add('hidden'); };",
-        "document.getElementById('resetGameBtn').onclick = function() {",
-        "  document.getElementById('photoModal').classList.add('hidden');",
-        "  makeupDots = []; yaw = 0; stage = 'char'; syncVisuals(); renderSidebar();",
-        "};",
-        "rebuildSceneProps();",
-        "syncVisuals();",
-        "renderSidebar();",
-        "function animateSkeleton(t) {",
-        "  boneSpine.rotation.z = Math.sin(t * 1.6) * 0.025;",
-        "  boneHead.rotation.y = Math.sin(t * 1.1) * 0.08;",
-        "  boneShoulderL.rotation.z = 0.12 + Math.sin(t * 1.8) * 0.05;",
-        "  boneShoulderR.rotation.z = -0.12 - Math.sin(t * 1.8) * 0.05;",
-        "  boneElbowL.rotation.x = -0.35; boneElbowR.rotation.x = -0.35;",
-        "}",
-        "function animate() {",
-        "  requestAnimationFrame(animate);",
-        "  const t = performance.now() * 0.001;",
-        "  animateSkeleton(t);",
-        "  if (!isDraggingOrbit) rigRoot.rotation.y = yaw + Math.sin(t * 1.2) * 0.14;",
-        "  else rigRoot.rotation.y = yaw;",
-        "  renderer.render(scene, camera);",
-        "  drawOverlay2D();",
-        "}",
-        "animate();",
-        "</script>",
-        "</body>",
-        "</html>",
-    ]
-    return "\n".join(linhas)
-
-
-CONFIG_JSON = json.dumps(gerar_config_3d(), ensure_ascii=False)
-HTML_B64 = base64.b64encode(montar_html_3d(CONFIG_JSON).encode("utf-8")).decode("ascii")
-
-components.html(
-    f'<iframe src="data:text/html;base64,{HTML_B64}" style="width:100%;height:585px;border:none;border-radius:16px;" allow="autoplay"></iframe>',
-    height=600,
-    scrolling=False,
-)
+# Loop automático enquanto estiver jogando
+if jogo.status == "jogando":
+    time.sleep(1.0 / FPS)
+    st.rerun()
