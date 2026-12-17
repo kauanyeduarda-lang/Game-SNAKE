@@ -1,2398 +1,909 @@
-<!DOCTYPE html>
+import streamlit as st
+import streamlit.components.v1 as components
+
+st.set_page_config(
+    page_title="Nosso Universo — Kauany & Kauan",
+    page_icon="💗",
+    layout="wide",
+)
+
+HTML_APP = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Nosso Universo — Aventura Romântica de Kauany & Kauan</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <title>Nosso Universo - Kauany e Kauan</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-    * {
-      box-sizing: border-box;
-      user-select: none;
-      -webkit-tap-highlight-color: transparent;
-    }
-
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at 20% 20%, #2e1065 0%, #1e1b4b 45%, #090d22 100%);
-      color: #fdf4ff;
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0c081c; color: #fff4fa;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #scene-wrap { position: fixed; inset: 0; z-index: 1; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    .overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: none; align-items: center; justify-content: center;
+      padding: 16px; overflow-y: auto;
+      background: radial-gradient(circle at top, rgba(138, 63, 184, 0.35), rgba(10, 7, 24, 0.92));
+      backdrop-filter: blur(8px);
+    }
+    .overlay.active { display: flex; }
+
+    .panel {
+      width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto;
+      background: rgba(24, 15, 44, 0.92);
+      border: 1px solid rgba(255, 168, 218, 0.28);
+      border-radius: 22px; padding: 22px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 32px rgba(255, 115, 185, 0.16);
+      animation: popIn 0.25s ease;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    #scene-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      display: block;
-      z-index: 1;
-      touch-action: none;
+    h1 { font-size: 1.75rem; text-align: center; color: #ffbce0; text-shadow: 0 0 18px rgba(255, 128, 196, 0.45); }
+    h2 { font-size: 1.2rem; color: #ffd4ec; margin-bottom: 10px; }
+    p { font-size: 0.94rem; line-height: 1.5; color: #eadcf5; }
+
+    .subtitle { text-align: center; color: #d5bce8; margin: 6px 0 18px; font-size: 0.95rem; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 11px 16px; border: 0; border-radius: 14px; cursor: pointer;
+      font-weight: 700; font-size: 0.92rem; color: #fff;
+      background: linear-gradient(135deg, #e8559e, #7b4ce2);
+      box-shadow: 0 6px 18px rgba(177, 72, 196, 0.35);
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .btn:active { transform: scale(0.96); }
+    .btn.soft { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 190, 230, 0.25); box-shadow: none; }
+    .btn.gold { background: linear-gradient(135deg, #f59e0b, #ec4899); }
+    .btn.full { width: 100%; }
+
+    .menu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+    .chip {
+      padding: 8px 12px; border-radius: 12px; cursor: pointer; font-size: 0.84rem; font-weight: 600;
+      background: rgba(255, 255, 255, 0.07); color: #f3e6fc;
+      border: 1px solid rgba(255, 195, 232, 0.2);
+    }
+    .chip.active { background: linear-gradient(135deg, #f062a8, #8a5cf6); border-color: #ffd1ea; color: #fff; }
+
+    .box {
+      background: rgba(12, 8, 26, 0.65); border: 1px solid rgba(255, 185, 226, 0.18);
+      border-radius: 15px; padding: 13px;
     }
 
-    /* Ambient floating hearts & stars layer */
-    .ambient-decor {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 2;
-      overflow: hidden;
+    /* HUD */
+    #hud {
+      position: fixed; inset: 0; z-index: 10; pointer-events: none;
+      display: none; flex-direction: column; justify-content: space-between; padding: 12px;
     }
+    #hud.active { display: flex; }
 
-    .sparkle-item {
-      position: absolute;
-      opacity: 0.22;
-      animation: floatSparkle 8s ease-in-out infinite;
-      filter: drop-shadow(0 0 8px rgba(244, 114, 182, 0.45));
-    }
-
-    @keyframes floatSparkle {
-      0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); opacity: 0.16; }
-      50% { transform: translateY(-16px) rotate(12deg) scale(1.12); opacity: 0.34; }
-    }
-
-    /* Glass romantic panels */
-    .glass-romantic {
-      background: linear-gradient(145deg, rgba(38, 18, 66, 0.84), rgba(19, 24, 58, 0.86));
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(244, 114, 182, 0.28);
-      box-shadow: 0 18px 45px rgba(9, 7, 26, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    }
-
-    .glass-pill {
-      background: linear-gradient(135deg, rgba(49, 22, 82, 0.78), rgba(23, 37, 84, 0.82));
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(192, 132, 252, 0.3);
-    }
-
-    .btn-romance {
-      background: linear-gradient(135deg, #ec4899 0%, #a855f7 52%, #6366f1 100%);
-      box-shadow: 0 8px 24px rgba(168, 85, 247, 0.38);
-      transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
-    }
-    .btn-romance:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 12px 28px rgba(236, 72, 153, 0.48);
-      filter: brightness(1.06);
-    }
-    .btn-romance:active {
-      transform: scale(0.97);
-    }
-
-    .btn-soft {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(244, 114, 182, 0.28);
-      transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
-    }
-    .btn-soft:hover {
-      background: rgba(236, 72, 153, 0.18);
-      border-color: rgba(244, 114, 182, 0.55);
-      transform: translateY(-1px);
-    }
-    .btn-soft:active {
-      transform: scale(0.97);
-    }
-
-    .screen-fade {
-      transition: opacity 0.32s ease, transform 0.32s ease;
-    }
-    .screen-hidden {
-      opacity: 0;
-      pointer-events: none;
-      transform: scale(0.98);
-    }
-    .screen-visible {
-      opacity: 1;
+    .top-hud { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+    .badge {
       pointer-events: auto;
-      transform: scale(1);
+      background: rgba(22, 13, 40, 0.82); border: 1px solid rgba(255, 175, 222, 0.26);
+      border-radius: 14px; padding: 8px 13px; font-size: 0.82rem; backdrop-filter: blur(6px);
     }
+    .hud-btns { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+    .hud-btns .btn { padding: 8px 11px; font-size: 0.78rem; border-radius: 11px; }
 
-    /* Custom subtle scrollbar inside modals */
-    .custom-scroll::-webkit-scrollbar {
-      width: 6px;
+    .bottom-hud { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .story-card {
+      pointer-events: auto; width: 100%; max-width: 720px;
+      background: rgba(20, 12, 38, 0.88); border: 1px solid rgba(255, 178, 224, 0.3);
+      border-radius: 18px; padding: 13px 16px; backdrop-filter: blur(8px);
     }
-    .custom-scroll::-webkit-scrollbar-track {
-      background: rgba(255, 255, 255, 0.04);
-      border-radius: 999px;
-    }
-    .custom-scroll::-webkit-scrollbar-thumb {
-      background: rgba(244, 114, 182, 0.45);
-      border-radius: 999px;
-    }
+    .story-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 0.8rem; color: #ffbae0; font-weight: 700; }
+    .story-text { font-size: 0.92rem; line-height: 1.45; color: #fff5fb; margin-bottom: 10px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+    .choices .btn { padding: 8px 12px; font-size: 0.82rem; }
 
-    @keyframes pulseHeart {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.14); }
+    .interact-bar {
+      pointer-events: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+      max-width: 760px;
     }
-    .heart-pulse {
-      animation: pulseHeart 1.8s ease-in-out infinite;
-    }
+    .interact-bar .btn { padding: 7px 11px; font-size: 0.78rem; border-radius: 11px; }
 
-    @keyframes flashPhoto {
-      0% { opacity: 0.95; }
-      100% { opacity: 0; }
+    .toast {
+      position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 30;
+      background: rgba(235, 82, 158, 0.92); color: #fff; padding: 8px 16px; border-radius: 999px;
+      font-size: 0.84rem; font-weight: 700; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     }
-    .photo-flash {
-      animation: flashPhoto 0.65s ease-out forwards;
-    }
+    .toast.show { display: block; }
   </style>
 </head>
 <body>
-  <!-- 3D Canvas -->
-  <canvas id="scene-canvas"></canvas>
+  <div id="scene-wrap"></div>
+  <div id="toast" class="toast"></div>
 
-  <!-- Subtle Floating Romantic Hearts & Stars -->
-  <div id="ambient-decor" class="ambient-decor"></div>
+  <!-- MENU INICIAL -->
+  <section id="scr-menu" class="overlay active">
+    <div class="panel">
+      <h1>💗 Nosso Universo</h1>
+      <p class="subtitle">Uma aventura romântica 3D de <strong>Kauany</strong> &amp; <strong>Kauan</strong></p>
+      <div class="box" style="margin-bottom:14px;">
+        <p id="menu-summary"><strong>Introdução:</strong> Kauany e Kauan embarcam em uma viagem mágica por cenários cheios de luz, surpresas e carinho.</p>
+      </div>
+      <div class="menu-grid">
+        <button id="btn-start" class="btn gold">✨ Começar Aventura</button>
+        <button id="btn-continue" class="btn">▶ Continuar</button>
+        <button class="btn soft" onclick="openPanel('scr-custom')">👗 Personalizar Casal</button>
+        <button class="btn soft" onclick="openPanel('scr-scenes')">🌸 Cenários</button>
+        <button class="btn soft" onclick="openPanel('scr-album')">🏆 Conquistas &amp; Itens</button>
+        <button class="btn soft" onclick="openPanel('scr-audio')">🎵 Áudio &amp; Controles</button>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:space-between;">
+        <button class="btn soft" style="padding:8px 12px;font-size:0.8rem;" onclick="resetSave()">↻ Reiniciar Progresso</button>
+        <span id="save-status" style="font-size:0.78rem;color:#cfaee8;align-self:center;">Salvamento automático ativo</span>
+      </div>
+    </div>
+  </section>
 
-  <!-- Photo Flash Overlay -->
-  <div id="photo-flash" class="hidden fixed inset-0 bg-pink-100 z-50 pointer-events-none"></div>
+  <!-- PERSONALIZAÇÃO -->
+  <section id="scr-custom" class="overlay">
+    <div class="panel">
+      <h2>👗 Personalizar Kauany &amp; Kauan</h2>
+      <div class="grid2">
+        <div class="box">
+          <p style="font-weight:700;color:#ffc4e4;">Kauany (Pele parda • Cabelo liso escuro médio)</p>
+          <p style="font-size:0.78rem;margin-top:6px;">Roupa</p>
+          <div id="k-cloth" class="row"></div>
+          <p style="font-size:0.78rem;">Cor da roupa</p>
+          <div id="k-color" class="row"></div>
+          <p style="font-size:0.78rem;">Penteado / Acessório / Sapato</p>
+          <div id="k-hair" class="row"></div>
+          <div id="k-acc" class="row"></div>
+          <div id="k-shoe" class="row"></div>
+        </div>
+        <div class="box">
+          <p style="font-weight:700;color:#bae6fd;">Kauan (Pele branca • Cabelo liso escuro)</p>
+          <p style="font-size:0.78rem;margin-top:6px;">Roupa</p>
+          <div id="m-cloth" class="row"></div>
+          <p style="font-size:0.78rem;">Cor da roupa</p>
+          <div id="m-color" class="row"></div>
+          <p style="font-size:0.78rem;">Penteado / Acessório / Sapato</p>
+          <div id="m-hair" class="row"></div>
+          <div id="m-acc" class="row"></div>
+          <div id="m-shoe" class="row"></div>
+        </div>
+      </div>
+      <button class="btn full" style="margin-top:14px;" onclick="openPanel(null)">💗 Salvar e Voltar</button>
+    </div>
+  </section>
 
-  <!-- Floating Notification Toast -->
-  <div id="toast-box" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-pill px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-pink-100 shadow-xl pointer-events-none flex items-center gap-2 max-w-[92vw] text-center">
-    <span id="toast-icon">💗</span>
-    <span id="toast-text"></span>
-  </div>
+  <!-- CENÁRIOS -->
+  <section id="scr-scenes" class="overlay">
+    <div class="panel">
+      <h2>🌸 Escolher Cenário 3D</h2>
+      <p style="font-size:0.84rem;margin-bottom:10px;">Explore qualquer um dos 8 cenários românticos com Kauany e Kauan:</p>
+      <div id="scenes-list" class="menu-grid"></div>
+      <button class="btn full" style="margin-top:14px;" onclick="openPanel(null)">Voltar</button>
+    </div>
+  </section>
 
-  <!-- =========================================================
-       MENU INICIAL
-       ========================================================= -->
-  <div id="screen-menu" class="screen-fade screen-visible fixed inset-0 z-20 flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-xl rounded-3xl p-6 sm:p-8 my-auto text-center relative overflow-hidden">
-      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-pink-500/15 border border-pink-300/30 text-pink-200 text-xs font-semibold mb-3">
-        <span class="heart-pulse">💗</span>
-        <span>Aventura Romântica 3D • Kauany &amp; Kauan</span>
-        <span>✦</span>
+  <!-- CONQUISTAS & COLECIONÁVEIS -->
+  <section id="scr-album" class="overlay">
+    <div class="panel">
+      <h2>🏆 Conquistas &amp; Itens Colecionáveis</h2>
+      <div class="box" style="margin-bottom:12px;">
+        <p><strong>Pontuação do Amor:</strong> <span id="alb-score">0</span> pts • <strong>Final Atual:</strong> <span id="alb-ending">Em andamento</span></p>
+        <p style="margin-top:6px;"><strong>Itens Colecionáveis:</strong> <span id="alb-items">Nenhum ainda</span></p>
+      </div>
+      <div id="alb-ach" class="grid2"></div>
+      <button class="btn full" style="margin-top:14px;" onclick="openPanel(null)">Voltar</button>
+    </div>
+  </section>
+
+  <!-- ÁUDIO & CONTROLES -->
+  <section id="scr-audio" class="overlay">
+    <div class="panel">
+      <h2>🎵 Áudio &amp; Controles</h2>
+      <div class="row">
+        <button id="tog-music" class="btn">🎶 Música Romântica: ON</button>
+        <button id="tog-sfx" class="btn">🔔 Efeitos Sonoros: ON</button>
+      </div>
+      <div class="box">
+        <p><strong>Computador:</strong> Arraste para girar a câmera, role para zoom, use WASD/Setas para andar juntos e Espaço para abraçar.</p>
+        <p style="margin-top:6px;"><strong>Celular / Touch:</strong> Toque nos botões de interação, deslize para girar a câmera e use os controles na tela.</p>
+      </div>
+      <button class="btn full" style="margin-top:14px;" onclick="openPanel(null)">Voltar</button>
+    </div>
+  </section>
+
+  <!-- HUD DURANTE A AVENTURA -->
+  <div id="hud">
+    <div class="top-hud">
+      <div class="badge">
+        <div><strong>💗 Kauany &amp; Kauan</strong> • <span id="hud-scene">Jardim Mágico</span></div>
+        <div style="margin-top:3px;color:#ffd0ea;">
+          Cap. <span id="hud-chap">1</span> • Pontos: <strong id="hud-pts">0</strong> • Itens: <span id="hud-items">0</span>/6
+        </div>
+      </div>
+      <div class="hud-btns">
+        <button class="btn soft" onclick="openPanel('scr-scenes')">🌸 Cenários</button>
+        <button class="btn soft" onclick="openPanel('scr-custom')">👗 Visual</button>
+        <button class="btn soft" onclick="openPanel('scr-album')">🏆 Álbum</button>
+        <button class="btn soft" onclick="openPanel('scr-menu')">🏠 Menu</button>
+      </div>
+    </div>
+
+    <div class="bottom-hud">
+      <div class="interact-bar">
+        <button class="btn soft" onclick="doAction('walk')">🚶 Andar Juntos</button>
+        <button class="btn soft" onclick="doAction('hands')">🤝 Dar as Mãos</button>
+        <button class="btn soft" onclick="doAction('hug')">🤗 Abraçar</button>
+        <button class="btn soft" onclick="doAction('gift')">🎁 Trocar Presente</button>
+        <button class="btn soft" onclick="doAction('talk')">💬 Conversar</button>
+        <button class="btn soft" onclick="doAction('photo')">📸 Foto Juntos</button>
+        <button class="btn soft" onclick="doAction('dance')">💃 Dançar</button>
+        <button class="btn soft" onclick="doAction('sky')">✨ Observar Céu</button>
       </div>
 
-      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-pink-200 via-fuchsia-200 to-sky-200 bg-clip-text text-transparent mb-2">
-        Nosso Universo
-      </h1>
-      <p class="text-sm sm:text-base text-purple-100/85 max-w-md mx-auto mb-6 leading-relaxed">
-        Uma jornada mágica por oito cenários encantadores, escolhas que transformam a história, momentos românticos e memórias inesquecíveis.
-      </p>
-
-      <div class="flex flex-col gap-3 max-w-sm mx-auto">
-        <button id="btn-start-new" class="btn-romance w-full py-3.5 px-6 rounded-2xl font-bold text-white text-base flex items-center justify-center gap-2 cursor-pointer">
-          <span>✨</span>
-          <span>Começar Nova Aventura</span>
-        </button>
-
-        <button id="btn-continue-save" class="hidden btn-soft w-full py-3 px-6 rounded-2xl font-semibold text-pink-100 text-sm flex items-center justify-center gap-2 cursor-pointer">
-          <span>🌙</span>
-          <span id="continue-label">Continuar de Onde Parou</span>
-        </button>
-
-        <div class="grid grid-cols-2 gap-2.5 pt-1">
-          <button id="btn-menu-custom" class="btn-soft py-2.5 px-4 rounded-2xl font-semibold text-purple-100 text-sm flex items-center justify-center gap-1.5 cursor-pointer">
-            <span>👗</span>
-            <span>Personalizar</span>
-          </button>
-          <button id="btn-menu-chapters" class="btn-soft py-2.5 px-4 rounded-2xl font-semibold text-purple-100 text-sm flex items-center justify-center gap-1.5 cursor-pointer">
-            <span>📖</span>
-            <span>Capítulos</span>
-          </button>
-          <button id="btn-menu-album" class="btn-soft py-2.5 px-4 rounded-2xl font-semibold text-purple-100 text-sm flex items-center justify-center gap-1.5 cursor-pointer">
-            <span>🏆</span>
-            <span>Conquistas &amp; Itens</span>
-          </button>
-          <button id="btn-menu-audio" class="btn-soft py-2.5 px-4 rounded-2xl font-semibold text-purple-100 text-sm flex items-center justify-center gap-1.5 cursor-pointer">
-            <span>🎵</span>
-            <span>Áudio &amp; Ajuda</span>
-          </button>
+      <div class="story-card">
+        <div class="story-header">
+          <span id="story-chapter-title">Capítulo 1 — O Encontro no Jardim Mágico</span>
+          <span id="story-mission">Missão: Encontre a Flor Estelar e faça um gesto carinhoso</span>
         </div>
-
-        <button id="btn-menu-restart" class="hidden text-xs text-pink-200/75 hover:text-pink-200 underline pt-1 cursor-pointer">
-          Reiniciar aventura salva
-        </button>
+        <div id="story-text" class="story-text"></div>
+        <div id="story-choices" class="choices"></div>
       </div>
     </div>
   </div>
 
-  <!-- =========================================================
-       INTRODUÇÃO APRESENTANDO KAUANY & KAUAN
-       ========================================================= -->
-  <div id="screen-intro" class="screen-fade screen-hidden fixed inset-0 z-20 flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-3xl rounded-3xl p-5 sm:p-7 my-auto max-h-[92vh] overflow-y-auto custom-scroll">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <span class="text-xs uppercase tracking-widest text-pink-300 font-bold">✦ Prólogo • Nosso Universo</span>
-        <button id="btn-intro-back" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">← Menu</button>
-      </div>
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.162.0/build/three.module.js';
 
-      <h2 class="text-2xl sm:text-3xl font-extrabold text-center text-white mb-2">
-        Dois Corações, Um Só Universo
-      </h2>
-      <p class="text-center text-sm text-purple-100/85 max-w-xl mx-auto mb-6">
-        Em cada cenário, Kauany e Kauan descobrem que o verdadeiro encanto está nos gestos de carinho, nas risadas compartilhadas e nas escolhas feitas juntos.
-      </p>
+    const SCENES = [
+      { id: 'garden', name: 'Jardim Mágico', bg: 0x1a1036, ground: 0x2b4c3f, accent: 0xff85c0, light: 0xffd6ec },
+      { id: 'beach', name: 'Praia ao Pôr do Sol', bg: 0x3b1842, ground: 0xf2c68d, accent: 0xff7b54, light: 0xffb38a },
+      { id: 'forest', name: 'Floresta Encantada', bg: 0x0b241d, ground: 0x1d4d3b, accent: 0x72efdd, light: 0xb8f2e6 },
+      { id: 'castle', name: 'Castelo Romântico', bg: 0x24133d, ground: 0x563c78, accent: 0xffb5e8, light: 0xfbe7c6 },
+      { id: 'city', name: 'Cidade Iluminada à Noite', bg: 0x090d24, ground: 0x1c2242, accent: 0x64dfdf, light: 0x90e0ef },
+      { id: 'galaxy', name: 'Céu Galáctico Cheio de Estrelas', bg: 0x070517, ground: 0x1c123b, accent: 0xc77dff, light: 0xe0aaff },
+      { id: 'room', name: 'Quarto Aconchegante', bg: 0x2b192e, ground: 0x6b4256, accent: 0xff9ebb, light: 0xffe5d9 },
+      { id: 'park', name: 'Parque de Diversões', bg: 0x191238, ground: 0x2e2759, accent: 0xffd166, light: 0xffb3c6 }
+    ];
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <!-- Kauany -->
-        <div class="rounded-2xl p-4 bg-pink-500/10 border border-pink-300/25">
-          <div class="flex items-center gap-3 mb-2.5">
-            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-600/60 to-pink-500/60 flex items-center justify-center text-xl border border-pink-200/30">🌸</div>
-            <div>
-              <h3 class="font-bold text-lg text-pink-200">Kauany</h3>
-              <p class="text-xs text-purple-200/80">Delicada, sonhadora e carinhosa</p>
-            </div>
-          </div>
-          <p class="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
-            De pele parda iluminada, cabelo liso, escuro e de comprimento médio, Kauany traz leveza e romantismo a cada passo. Adora roupas modernas e românticas, presentes simbólicos e olhar o céu ao lado de Kauan.
-          </p>
-        </div>
+    const CLOTHS_K = ['Vestido Floral', 'Conjunto Romântico', 'Blusa & Saia'];
+    const CLOTHS_M = ['Camisa Casual', 'Moletom Estilo', 'Blazer Moderno'];
+    const COLORS_OPT = [
+      { label: 'Rosa', hex: 0xff70a6 },
+      { label: 'Lilás', hex: 0xb583f7 },
+      { label: 'Azul Céu', hex: 0x64dfdf },
+      { label: 'Vinho', hex: 0xb5175b },
+      { label: 'Branco', hex: 0xf8f9fa }
+    ];
+    const HAIRS = ['Liso Solto', 'Meio Preso', 'Franja Delicada'];
+    const ACCS = ['Nenhum', 'Colar Coração', 'Brinco Estrela', 'Faixa'];
+    const SHOES = ['Tênis', 'Sapatilha', 'Bota'];
 
-        <!-- Kauan -->
-        <div class="rounded-2xl p-4 bg-indigo-500/15 border border-sky-300/25">
-          <div class="flex items-center gap-3 mb-2.5">
-            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500/60 to-purple-600/60 flex items-center justify-center text-xl border border-sky-200/30">🌠</div>
-            <div>
-              <h3 class="font-bold text-lg text-sky-200">Kauan</h3>
-              <p class="text-xs text-purple-200/80">Atencioso, elegante e apaixonado</p>
-            </div>
-          </div>
-          <p class="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
-            De pele branca, cabelo liso e escuro, e visual moderno e bonito, Kauan cuida de cada detalhe com roupas estilosas e gestos afetuosos. Sempre pronto para proteger, surpreender e tornar cada instante memorável.
-          </p>
-        </div>
-      </div>
-
-      <div class="rounded-2xl p-4 bg-purple-950/50 border border-purple-300/20 mb-6 text-xs sm:text-sm text-purple-100/90 italic text-center">
-        “Não importa qual cenário surja no horizonte — quando estamos lado a lado, qualquer lugar vira o nosso universo.”
-      </div>
-
-      <div class="flex flex-col sm:flex-row gap-3 justify-end">
-        <button id="btn-intro-customize" class="btn-soft py-3 px-5 rounded-2xl font-semibold text-sm text-pink-100 cursor-pointer">
-          👗 Personalizar Antes
-        </button>
-        <button id="btn-intro-begin" class="btn-romance py-3 px-7 rounded-2xl font-bold text-sm text-white cursor-pointer">
-          Iniciar História Romântica →
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       HUD EM JOGO (COMPACT, CLEAN, NON-OBSTRUCTIVE)
-       ========================================================= -->
-  <div id="game-hud" class="screen-fade screen-hidden fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
-    <!-- Top Bar -->
-    <div class="flex flex-wrap items-start justify-between gap-2 pointer-events-auto">
-      <!-- Left: Chapter, Scene, Score, Hearts -->
-      <div class="glass-pill rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2.5 text-xs">
-        <div>
-          <div id="hud-chapter" class="font-extrabold text-pink-200">Cap. 1 • Jardim Mágico</div>
-          <div id="hud-scene-name" class="text-[11px] text-sky-200/85">Cenário: Jardim mágico</div>
-        </div>
-        <div class="h-6 w-px bg-purple-300/20"></div>
-        <div class="flex items-center gap-1 text-pink-300 font-bold" title="Sintonia & Amor">
-          <span>💗</span>
-          <span id="hud-love">10</span>
-        </div>
-        <div class="flex items-center gap-1 text-amber-200 font-bold" title="Pontuação">
-          <span>✦</span>
-          <span id="hud-score">0 pts</span>
-        </div>
-        <div class="hidden sm:flex items-center gap-1 text-purple-200/90" title="Colecionáveis">
-          <span>🎁</span>
-          <span id="hud-collectibles">0/8</span>
-        </div>
-      </div>
-
-      <!-- Right: Quick Actions -->
-      <div class="flex items-center gap-1.5">
-        <button id="hud-btn-story" class="btn-romance px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1 cursor-pointer">
-          <span>💌</span>
-          <span>História &amp; Escolhas</span>
-        </button>
-        <button id="hud-btn-custom" class="btn-soft px-2.5 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer" title="Personalizar">
-          👗
-        </button>
-        <button id="hud-btn-scenes" class="btn-soft px-2.5 py-2 rounded-xl text-xs font-semibold text-sky-100 cursor-pointer" title="Cenários">
-          🌌
-        </button>
-        <button id="hud-btn-album" class="btn-soft px-2.5 py-2 rounded-xl text-xs font-semibold text-amber-100 cursor-pointer" title="Conquistas e Itens">
-          🏆
-        </button>
-        <button id="hud-btn-sound" class="btn-soft px-2.5 py-2 rounded-xl text-xs font-semibold text-purple-100 cursor-pointer" title="Música e Sons">
-          🎵
-        </button>
-        <button id="hud-btn-menu" class="btn-soft px-2.5 py-2 rounded-xl text-xs font-semibold text-pink-200 cursor-pointer" title="Menu Inicial">
-          ☰
-        </button>
-      </div>
-    </div>
-
-    <!-- Quest & Hidden Surprise Strip -->
-    <div class="flex flex-col items-center gap-1.5 pointer-events-none my-auto">
-      <div id="quest-pill" class="glass-pill rounded-2xl px-3.5 py-2 text-xs text-purple-100/95 max-w-md text-center shadow-lg">
-        <span class="text-pink-300 font-bold">Missão:</span>
-        <span id="hud-quest-text">Dê as mãos a Kauan e encontre a Flor Estelar escondida no jardim.</span>
-      </div>
-    </div>
-
-    <!-- Bottom Controls: Mobile Virtual D-Pad + Couple Interactions Dock -->
-    <div class="flex flex-col gap-2 pointer-events-auto">
-      <!-- Couple Interactions Bar -->
-      <div class="glass-romantic rounded-2xl p-2 max-w-4xl w-full mx-auto">
-        <div class="flex items-center justify-between px-1 pb-1.5 text-[11px] text-purple-200/85">
-          <span id="hud-couple-status" class="font-semibold text-pink-200">💞 Kauany &amp; Kauan estão caminhando juntos</span>
-          <span id="hud-surprise-hint" class="text-sky-200/80">Toque no cenário para explorar &amp; achar surpresas</span>
-        </div>
-        <div class="flex gap-1.5 overflow-x-auto pb-0.5 custom-scroll">
-          <button data-act="walk" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">🚶‍♀️🚶‍♂️ Andar Juntos</button>
-          <button data-act="hold_hands" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">🤝 Dar as Mãos</button>
-          <button data-act="hug" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">🤗 Abraçar</button>
-          <button data-act="gift" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">🎁 Trocar Presente</button>
-          <button data-act="talk" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">💬 Conversar</button>
-          <button data-act="photo" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">📸 Tirar Foto</button>
-          <button data-act="dance" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">💃🕺 Dançar</button>
-          <button data-act="stargaze" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">✨ Observar o Céu</button>
-          <button data-act="mission" class="act-btn btn-soft shrink-0 px-3 py-2 rounded-xl text-xs font-semibold text-amber-200 cursor-pointer">🌟 Missão Romântica</button>
-        </div>
-      </div>
-
-      <!-- Mobile Touch Pad + Camera Buttons -->
-      <div class="flex items-end justify-between max-w-4xl w-full mx-auto">
-        <!-- Virtual D-Pad for Mobile / Touch -->
-        <div class="glass-pill rounded-2xl p-1.5 grid grid-cols-3 gap-1 w-28 h-28 sm:w-32 sm:h-32">
-          <div></div>
-          <button id="pad-up" class="btn-soft rounded-xl flex items-center justify-center text-sm font-bold text-pink-100 cursor-pointer">▲</button>
-          <div></div>
-          <button id="pad-left" class="btn-soft rounded-xl flex items-center justify-center text-sm font-bold text-pink-100 cursor-pointer">◀</button>
-          <button id="pad-center" class="rounded-xl bg-pink-500/20 border border-pink-300/30 flex items-center justify-center text-xs text-pink-200 cursor-pointer" title="Interagir">💗</button>
-          <button id="pad-right" class="btn-soft rounded-xl flex items-center justify-center text-sm font-bold text-pink-100 cursor-pointer">▶</button>
-          <div></div>
-          <button id="pad-down" class="btn-soft rounded-xl flex items-center justify-center text-sm font-bold text-pink-100 cursor-pointer">▼</button>
-          <div></div>
-        </div>
-
-        <!-- Camera Angle / Zoom Buttons -->
-        <div class="glass-pill rounded-2xl p-1.5 flex items-center gap-1.5">
-          <button id="cam-rot-l" class="btn-soft w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold text-sky-100 cursor-pointer" title="Girar Câmera Esquerda">↺</button>
-          <button id="cam-rot-r" class="btn-soft w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold text-sky-100 cursor-pointer" title="Girar Câmera Direita">↻</button>
-          <button id="cam-zoom-in" class="btn-soft w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold text-sky-100 cursor-pointer" title="Aproximar">＋</button>
-          <button id="cam-zoom-out" class="btn-soft w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold text-sky-100 cursor-pointer" title="Afastar">－</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: HISTÓRIA, CAPÍTULOS, ESCOLHAS & FINAIS
-       ========================================================= -->
-  <div id="modal-story" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-2xl rounded-3xl p-5 sm:p-6 my-auto max-h-[90vh] overflow-y-auto custom-scroll">
-      <div class="flex items-center justify-between gap-2 mb-3">
-        <span id="story-badge" class="px-3 py-1 rounded-full bg-pink-500/20 border border-pink-300/30 text-pink-200 text-xs font-bold">Capítulo 1</span>
-        <button id="close-story" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">Fechar ✕</button>
-      </div>
-
-      <h3 id="story-title" class="text-xl sm:text-2xl font-extrabold text-white mb-2"></h3>
-      <p id="story-text" class="text-sm text-purple-100/90 leading-relaxed mb-4"></p>
-
-      <div id="story-special-scene" class="hidden rounded-2xl p-3.5 mb-4 bg-gradient-to-r from-pink-500/15 via-purple-500/15 to-sky-500/15 border border-pink-300/30 text-xs sm:text-sm text-pink-100"></div>
-
-      <div id="story-choices" class="flex flex-col gap-2.5 mb-4"></div>
-
-      <div id="story-ending-actions" class="hidden flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-purple-300/20">
-        <button id="btn-ending-restart" class="btn-romance flex-1 py-3 px-4 rounded-2xl text-sm font-bold text-white cursor-pointer">
-          ↻ Viver Outra História (Reiniciar)
-        </button>
-        <button id="btn-ending-free" class="btn-soft flex-1 py-3 px-4 rounded-2xl text-sm font-semibold text-pink-100 cursor-pointer">
-          🌌 Continuar Explorando os 8 Cenários
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: PERSONALIZAÇÃO DE KAUANY & KAUAN
-       ========================================================= -->
-  <div id="modal-custom" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-2xl rounded-3xl p-5 sm:p-6 my-auto max-h-[90vh] overflow-y-auto custom-scroll">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <h3 class="text-xl font-extrabold text-white">👗 Personalizar Kauany &amp; Kauan</h3>
-        <button id="close-custom" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">Salvar &amp; Fechar ✓</button>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2 mb-4">
-        <button id="tab-char-kauany" class="btn-romance py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer">🌸 Kauany</button>
-        <button id="tab-char-kauan" class="btn-soft py-2.5 rounded-2xl text-sm font-bold text-sky-100 cursor-pointer">🌠 Kauan</button>
-      </div>
-
-      <div id="custom-controls" class="space-y-3.5 text-xs sm:text-sm"></div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: 8 CENÁRIOS
-       ========================================================= -->
-  <div id="modal-scenes" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-2xl rounded-3xl p-5 sm:p-6 my-auto max-h-[90vh] overflow-y-auto custom-scroll">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <h3 class="text-xl font-extrabold text-white">🌌 Cenários de Nosso Universo (8)</h3>
-        <button id="close-scenes" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">Fechar ✕</button>
-      </div>
-      <div id="scenes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: CONQUISTAS, COLECIONÁVEIS & FOTOS
-       ========================================================= -->
-  <div id="modal-album" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-2xl rounded-3xl p-5 sm:p-6 my-auto max-h-[90vh] overflow-y-auto custom-scroll">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <h3 class="text-xl font-extrabold text-white">🏆 Conquistas, Presentes &amp; Memórias</h3>
-        <button id="close-album" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">Fechar ✕</button>
-      </div>
-
-      <div class="mb-5">
-        <h4 class="text-sm font-bold text-pink-200 mb-2">🎁 Objetos Colecionáveis &amp; Surpresas</h4>
-        <div id="collectibles-list" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
-      </div>
-
-      <div class="mb-5">
-        <h4 class="text-sm font-bold text-sky-200 mb-2">🏅 Conquistas Românticas</h4>
-        <div id="achievements-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
-      </div>
-
-      <div>
-        <h4 class="text-sm font-bold text-purple-200 mb-2">📸 Fotos Tiradas Juntos (<span id="photo-count">0</span>)</h4>
-        <div id="photos-list" class="flex flex-wrap gap-2 text-xs"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: ÁUDIO & CONTROLES
-       ========================================================= -->
-  <div id="modal-audio" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-romantic w-full max-w-md rounded-3xl p-5 sm:p-6 my-auto">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <h3 class="text-xl font-extrabold text-white">🎵 Áudio &amp; Controles</h3>
-        <button id="close-audio" class="btn-soft px-3 py-1.5 rounded-xl text-xs font-semibold text-pink-100 cursor-pointer">Fechar ✕</button>
-      </div>
-
-      <div class="space-y-3 mb-5 text-sm">
-        <button id="toggle-music-btn" class="btn-soft w-full py-3 px-4 rounded-2xl flex items-center justify-between font-semibold text-pink-100 cursor-pointer">
-          <span>🎶 Música Ambiente Romântica</span>
-          <span id="music-status-lbl" class="text-pink-300 font-bold">Ligada</span>
-        </button>
-
-        <button id="toggle-sfx-btn" class="btn-soft w-full py-3 px-4 rounded-2xl flex items-center justify-between font-semibold text-sky-100 cursor-pointer">
-          <span>🔔 Sons de Clique, Interação &amp; Especiais</span>
-          <span id="sfx-status-lbl" class="text-sky-300 font-bold">Ligados</span>
-        </button>
-      </div>
-
-      <div class="rounded-2xl p-3.5 bg-purple-950/50 border border-purple-300/20 text-xs text-purple-100/90 space-y-1.5">
-        <div class="font-bold text-pink-200">Controles:</div>
-        <div>• <b>Computador:</b> WASD / Setas para caminhar, arrastar mouse para girar câmera, scroll para zoom, clique em objetos brilhantes para descobrir surpresas.</div>
-        <div>• <b>Celular / Toque:</b> Use o direcional na tela, botões de câmera ou toque nas interações do casal e no cenário.</div>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    (function () {
-      'use strict';
-
-      const STORAGE_KEY = 'nosso_universo_kauany_kauan_v1';
-
-      // =========================================================
-      // DADOS DE CENÁRIOS, PERSONALIZAÇÃO, CAPÍTULOS E CONQUISTAS
-      // =========================================================
-      const SCENES = [
-        {
-          id: 'jardim_magico',
-          name: 'Jardim mágico',
-          icon: '🌷',
-          skyTop: 0x3b1d6e,
-          skyBot: 0xf472b6,
-          ground: 0x1e3a34,
-          path: 0xf9a8d4,
-          fog: 0x3b1d6e,
-          ambient: 0xffd6ec,
-          light: 0xffb3d9,
-          particleColor: 0xf9a8d4,
-          surprise: 'Flor Estelar Luminosa',
-          surpriseDesc: 'Uma flor de pétalas lilases que brilha quando Kauany e Kauan se aproximam.'
-        },
-        {
-          id: 'praia_por_do_sol',
-          name: 'Praia ao pôr do sol',
-          icon: '🌅',
-          skyTop: 0x4c1d95,
-          skyBot: 0xfb7185,
-          ground: 0xfde68a,
-          path: 0xfdba74,
-          fog: 0x7c2d64,
-          ambient: 0xffedd5,
-          light: 0xfb923c,
-          particleColor: 0xfef08a,
-          surprise: 'Concha do Eco Doce',
-          surpriseDesc: 'Uma concha nacarada encontrada à beira da areia dourada.'
-        },
-        {
-          id: 'floresta_encantada',
-          name: 'Floresta encantada',
-          icon: '🧚‍♀️',
-          skyTop: 0x0f2942,
-          skyBot: 0x312e81,
-          ground: 0x13382e,
-          path: 0x67e8f9,
-          fog: 0x112a46,
-          ambient: 0xa5f3fc,
-          light: 0x7dd3fc,
-          particleColor: 0x86efac,
-          surprise: 'Lanterna das Fadas',
-          surpriseDesc: 'Uma pequena lanterna flutuante que ilumina o caminho do casal.'
-        },
-        {
-          id: 'castelo_romantico',
-          name: 'Castelo romântico',
-          icon: '🏰',
-          skyTop: 0x31105f,
-          skyBot: 0xc084fc,
-          ground: 0x2e234d,
-          path: 0xf5d0fe,
-          fog: 0x3b1764,
-          ambient: 0xf3e8ff,
-          light: 0xf0abfc,
-          particleColor: 0xfde047,
-          surprise: 'Chave da Torre das Rosas',
-          surpriseDesc: 'Uma chave prateada com laço rosa guardada nos jardins do castelo.'
-        },
-        {
-          id: 'cidade_noite',
-          name: 'Cidade iluminada à noite',
-          icon: '🌃',
-          skyTop: 0x090d26,
-          skyBot: 0x3730a3,
-          ground: 0x181c36,
-          path: 0x93c5fd,
-          fog: 0x111840,
-          ambient: 0xbfdbfe,
-          light: 0x60a5fa,
-          particleColor: 0xfde68a,
-          surprise: 'Bilhete da Cobertura',
-          surpriseDesc: 'Um bilhete carinhoso deixado sob as luzes da cidade.'
-        },
-        {
-          id: 'ceu_galactico',
-          name: 'Céu galáctico cheio de estrelas',
-          icon: '🌌',
-          skyTop: 0x050514,
-          skyBot: 0x4c1d95,
-          ground: 0x19123b,
-          path: 0xc4b5fd,
-          fog: 0x120b2e,
-          ambient: 0xe9d5ff,
-          light: 0xc084fc,
-          particleColor: 0xf472b6,
-          surprise: 'Estrela Cadente de Cristal',
-          surpriseDesc: 'Um fragmento estelar que guarda um desejo feito a dois.'
-        },
-        {
-          id: 'quarto_aconchegante',
-          name: 'Quarto aconchegante',
-          icon: '🕯️',
-          skyTop: 0x2a123d,
-          skyBot: 0x831843,
-          ground: 0x3b1d36,
-          path: 0xfbcfe8,
-          fog: 0x2e133b,
-          ambient: 0xfce7f3,
-          light: 0xf9a8d4,
-          particleColor: 0xfda4af,
-          surprise: 'Ursinho de Pelúcia Azul',
-          surpriseDesc: 'Um ursinho macio com fita azul no cantinho mais acolhedor.'
-        },
-        {
-          id: 'parque_diversoes',
-          name: 'Parque de diversões',
-          icon: '🎡',
-          skyTop: 0x1e1b4b,
-          skyBot: 0xdb2777,
-          ground: 0x251b47,
-          path: 0xf9a8d4,
-          fog: 0x2a184d,
-          ambient: 0xfde2e4,
-          light: 0xf472b6,
-          particleColor: 0x67e8f9,
-          surprise: 'Ticket Dourado da Roda-Gigante',
-          surpriseDesc: 'Um ingresso brilhante para dar uma volta bem alto ao pôr da noite.'
-        }
-      ];
-
-      const OUTFIT_COLORS = [
-        { id: 'rosa', name: 'Rosa Romântico', hex: 0xf472b6 },
-        { id: 'lilas', name: 'Lilás Suave', hex: 0xc084fc },
-        { id: 'roxo', name: 'Roxo Crepúsculo', hex: 0x7e22ce },
-        { id: 'azul', name: 'Azul Céu', hex: 0x38bdf8 },
-        { id: 'marinho', name: 'Azul Noite', hex: 0x2563eb },
-        { id: 'perola', name: 'Pérola Elegante', hex: 0xf8fafc }
-      ];
-
-      const KAUANY_OUTFITS = ['Vestido Romântico', 'Conjunto Moderno', 'Cardigã & Saia'];
-      const KAUAN_OUTFITS = ['Camisa Casual Chic', 'Jaqueta Moderna', 'Suéter Estilo'];
-      const HAIRSTYLES = ['Liso Clássico', 'Meio Preso', 'Franja Delicada'];
-      const ACCESSORIES = ['Nenhum', 'Presilha Estrela', 'Colar Coração', 'Óculos Estil'];
-      const SHOES = ['Tênis Fashion', 'Sapatilha / Loafer', 'Botinha Suave'];
-      const APPEARANCES = ['Radiante', 'Doce & Sereno', 'Encantador'];
-
-      const CHAPTERS = [
-        {
-          id: 1,
-          title: 'Capítulo 1 — O Encontro no Jardim Mágico',
-          sceneId: 'jardim_magico',
-          text: 'Sob pétalas lilases e luzes suaves, Kauany sorri ao ver Kauan chegar com um olhar cheio de carinho. O jardim parece responder à alegria dos dois.',
-          special: 'Cena Especial: As flores ao redor abrem-se em tons de rosa e azul quando os dois caminham juntos.',
-          choices: [
-            {
-              label: 'Pegar na mão de Kauan e convidar para um passeio calmo',
-              loveDelta: 3,
-              scoreDelta: 120,
-              pathTag: 'romantico',
-              nextChapter: 2,
-              reply: 'Kauan entrelaça os dedos com suavidade: “Cada passo com você é o meu lugar favorito.”'
-            },
-            {
-              label: 'Trocar um abraço apertado e brincar sobre o jardim',
-              loveDelta: 2,
-              scoreDelta: 110,
-              pathTag: 'alegre',
-              nextChapter: 2,
-              reply: 'Kauany ri com o coração quentinho enquanto o abraço transforma o momento em pura magia.'
-            }
-          ]
-        },
-        {
-          id: 2,
-          title: 'Capítulo 2 — Brisa Dourada na Praia ao Pôr do Sol',
-          sceneId: 'praia_por_do_sol',
-          text: 'O céu se pinta de rosa, lilás e dourado sobre o mar. As ondas tocam a areia macia enquanto Kauany e Kauan observam o horizonte.',
-          special: 'Cena Especial: O reflexo do pôr do sol cria uma trilha luminosa que acompanha o casal.',
-          choices: [
-            {
-              label: 'Sentar na areia e tirar uma foto especial do pôr do sol',
-              loveDelta: 3,
-              scoreDelta: 140,
-              pathTag: 'romantico',
-              nextChapter: 3,
-              reply: 'A foto guarda o sorriso dos dois emoldurado pelo céu alaranjado e lilás.'
-            },
-            {
-              label: 'Procurar uma surpresa escondida perto das ondas e presentear',
-              loveDelta: 2,
-              scoreDelta: 150,
-              pathTag: 'aventureiro',
-              nextChapter: 3,
-              reply: 'Uma troca de presentes cheia de carinho faz os olhos dos dois brilharem.'
-            }
-          ]
-        },
-        {
-          id: 3,
-          title: 'Capítulo 3 — Sussurros na Floresta Encantada',
-          sceneId: 'floresta_encantada',
-          text: 'Na floresta encantada, luzes suaves dançam entre as árvores. Kauany e Kauan conversam sobre sonhos futuros e o quanto já cresceram juntos.',
-          special: 'Cena Especial: Pequenas luzes encantadas giram ao redor do casal durante a conversa.',
-          choices: [
-            {
-              label: 'Compartilhar um sonho íntimo sobre o futuro de vocês',
-              loveDelta: 3,
-              scoreDelta: 160,
-              pathTag: 'romantico',
-              nextChapter: 4,
-              reply: 'Kauan escuta com atenção e promete estar ao lado de Kauany em cada capítulo.'
-            },
-            {
-              label: 'Seguir uma trilha luminosa em busca de um segredo da floresta',
-              loveDelta: 2,
-              scoreDelta: 160,
-              pathTag: 'aventureiro',
-              nextChapter: 4,
-              reply: 'A aventura fortalece a cumplicidade do casal entre risadas e descobertas.'
-            }
-          ]
-        },
-        {
-          id: 4,
-          title: 'Capítulo 4 — Valsa no Castelo Romântico',
-          sceneId: 'castelo_romantico',
-          text: 'No pátio iluminado do Castelo Romântico, uma melodia suave ecoa no ar. É o convite perfeito para dançar de rosto colado.',
-          special: 'Cena Especial: Kauany e Kauan giram em uma dança harmoniosa sob luzes lilases e douradas.',
-          choices: [
-            {
-              label: 'Dançar suavemente sob as luzes do castelo',
-              loveDelta: 3,
-              scoreDelta: 180,
-              pathTag: 'romantico',
-              nextChapter: 5,
-              reply: 'Cada giro parece congelar o tempo em pura elegância e afeto.'
-            },
-            {
-              label: 'Subir até o mirante e admirar o reino juntos',
-              loveDelta: 2,
-              scoreDelta: 170,
-              pathTag: 'alegre',
-              nextChapter: 5,
-              reply: 'Lá do alto, o casal sente que nada pode abalar o que construíram.'
-            }
-          ]
-        },
-        {
-          id: 5,
-          title: 'Capítulo 5 — Luzes da Cidade Iluminada à Noite',
-          sceneId: 'cidade_noite',
-          text: 'As janelas e luzes da cidade cintilam como um céu invertido. Kauany e Kauan caminham lado a lado sentindo a energia da noite.',
-          special: 'Cena Especial: Reflexos azuis e rosados iluminam o caminho enquanto eles trocam carinho.',
-          choices: [
-            {
-              label: 'Parar num mirante e abraçar Kauan em silêncio carinhoso',
-              loveDelta: 3,
-              scoreDelta: 190,
-              pathTag: 'romantico',
-              nextChapter: 6,
-              reply: 'Um abraço demorado que diz tudo sem precisar de palavras.'
-            },
-            {
-              label: 'Surpreender com um pequeno presente da noite',
-              loveDelta: 2,
-              scoreDelta: 190,
-              pathTag: 'aventureiro',
-              nextChapter: 6,
-              reply: 'O gesto inesperado arranca um sorriso radiante e cheio de gratidão.'
-            }
-          ]
-        },
-        {
-          id: 6,
-          title: 'Capítulo 6 — Sob o Céu Galáctico Cheio de Estrelas',
-          sceneId: 'ceu_galactico',
-          text: 'Nebulosas roxas, rosas e azuis envolvem o casal. Estrelas cruzam o céu enquanto Kauany e Kauan sentam juntos para observar o universo.',
-          special: 'Cena Especial: Uma chuva suave de estrelas cadentes acompanha o pedido de um desejo a dois.',
-          choices: [
-            {
-              label: 'Fazer um desejo juntos olhando para as estrelas',
-              loveDelta: 4,
-              scoreDelta: 220,
-              pathTag: 'romantico',
-              nextChapter: 7,
-              reply: '“Que o nosso universo continue crescendo em amor e paz.”'
-            },
-            {
-              label: 'Registrar esse momento mágico em uma foto estelar',
-              loveDelta: 3,
-              scoreDelta: 210,
-              pathTag: 'alegre',
-              nextChapter: 7,
-              reply: 'Uma lembrança eterna iluminada por galáxias e corações.'
-            }
-          ]
-        },
-        {
-          id: 7,
-          title: 'Capítulo 7 — Refúgio no Quarto Aconchegante',
-          sceneId: 'quarto_aconchegante',
-          text: 'Após tantas paisagens grandiosas, o Quarto Aconchegante traz paz, luz quente e conforto. É o momento de relaxar e celebrar a conexão.',
-          special: 'Cena Especial: Luzes quentes criam um clima íntimo e sereno para o casal.',
-          choices: [
-            {
-              label: 'Conversar baixinho e relembrar os melhores momentos',
-              loveDelta: 3,
-              scoreDelta: 200,
-              pathTag: 'romantico',
-              nextChapter: 8,
-              reply: 'Cada memória recontada reforça o quanto eles se entendem.'
-            },
-            {
-              label: 'Preparar uma surpresa carinhosa antes da grande festa',
-              loveDelta: 2,
-              scoreDelta: 210,
-              pathTag: 'aventureiro',
-              nextChapter: 8,
-              reply: 'A cumplicidade deixa tudo mais leve, divertido e especial.'
-            }
-          ]
-        },
-        {
-          id: 8,
-          title: 'Capítulo 8 — Final no Parque de Diversões',
-          sceneId: 'parque_diversoes',
-          text: 'Luzes coloridas, alegria e magia iluminam o Parque de Diversões para encerrar a jornada de Kauany e Kauan.',
-          special: 'Cena Especial: A roda-gigante brilha ao fundo enquanto o casal celebra sua história.',
-          choices: [
-            {
-              label: 'Escolher o Final Eterno: Promessa de Universo Infinito',
-              loveDelta: 4,
-              scoreDelta: 250,
-              pathTag: 'romantico',
-              nextChapter: 'ending_eternal',
-              reply: ''
-            },
-            {
-              label: 'Escolher o Final Radiante: Aventura Sem Fim',
-              loveDelta: 3,
-              scoreDelta: 240,
-              pathTag: 'aventureiro',
-              nextChapter: 'ending_adventure',
-              reply: ''
-            },
-            {
-              label: 'Escolher o Final Doce: Melodia do Coração',
-              loveDelta: 3,
-              scoreDelta: 240,
-              pathTag: 'alegre',
-              nextChapter: 'ending_harmony',
-              reply: ''
-            }
-          ]
-        }
-      ];
-
-      const ENDINGS = {
-        ending_eternal: {
-          title: 'Final Especial I — Nosso Universo Infinito 💗',
-          text: 'De mãos dadas sob as luzes do parque e das estrelas, Kauany e Kauan celebram um amor profundo, sereno e eterno. Não importa o tempo ou a distância: o universo deles é feito de carinho diário e presença verdadeira.'
-        },
-        ending_adventure: {
-          title: 'Final Especial II — Aventura Sem Fim ✨',
-          text: 'Curiosos, unidos e cheios de energia, Kauany e Kauan transformam cada novo cenário em uma nova conquista. A viagem está apenas começando, e cada surpresa guardada pelo mundo tem o brilho do sorriso dos dois.'
-        },
-        ending_harmony: {
-          title: 'Final Especial III — Melodia do Coração 🎶',
-          text: 'Entre risadas, danças e olhares cúmplices, Kauany e Kauan encontram o ritmo perfeito da vida a dois. Uma história leve, luminosa e inesquecível que ficará guardada para sempre.'
-        }
-      };
-
-      const ACHIEVEMENTS = [
-        { id: 'first_touch', title: 'Primeiro Passo Juntos', desc: 'Realize sua primeira interação romântica com o casal.' },
-        { id: 'hand_in_hand', title: 'Mãos Entrelaçadas', desc: 'Faça Kauany e Kauan andarem de mãos dadas.' },
-        { id: 'warm_hug', title: 'Abraço Que Aquece', desc: 'Dê um abraço carinhoso entre Kauany e Kauan.' },
-        { id: 'gift_giver', title: 'Coração Generoso', desc: 'Troque um presente especial entre o casal.' },
-        { id: 'photo_memory', title: 'Álbum de Memórias', desc: 'Tire uma foto juntos durante a aventura.' },
-        { id: 'star_seeker', title: 'Caçador de Surpresas', desc: 'Encontre pelo menos 3 objetos colecionáveis escondidos.' },
-        { id: 'world_traveler', title: 'Exploradores de Universos', desc: 'Visite todos os 8 cenários mágicos.' },
-        { id: 'ending_reached', title: 'História Concluída', desc: 'Alcance um dos finais da história de Kauany e Kauan.' }
-      ];
-
-      // =========================================================
-      // ESTADO DO JOGO & SAVE/LOAD (LOCALSTORAGE)
-      // =========================================================
-      function defaultState() {
-        return {
-          hasStarted: false,
-          chapterId: 1,
-          sceneId: 'jardim_magico',
-          love: 12,
-          score: 0,
-          pathTags: [],
-          collectibles: [],
-          achievements: [],
-          photos: [],
-          visitedScenes: ['jardim_magico'],
-          completedQuests: [],
-          endingId: null,
-          coupleAction: 'walk',
-          coupleStatusText: '💞 Kauany & Kauan estão caminhando juntos',
-          playerPos: { x: 0, z: 1.5 },
-          audio: {
-            musicOn: true,
-            sfxOn: true
-          },
-          kauany: {
-            outfit: 'Vestido Romântico',
-            colorId: 'rosa',
-            hair: 'Liso Clássico',
-            accessory: 'Presilha Estrela',
-            shoes: 'Tênis Fashion',
-            appearance: 'Radiante'
-          },
-          kauan: {
-            outfit: 'Camisa Casual Chic',
-            colorId: 'azul',
-            hair: 'Liso Clássico',
-            accessory: 'Colar Coração',
-            shoes: 'Tênis Fashion',
-            appearance: 'Encantador'
-          }
-        };
+    const CHAPTERS = [
+      {
+        num: 1,
+        title: 'Capítulo 1 — O Encontro no Jardim Mágico',
+        mission: 'Missão: Colha a Flor Estelar e dê as mãos',
+        scene: 'garden',
+        item: 'Flor Estelar',
+        text: 'Kauany sorri ao ver as luzes suaves do Jardim Mágico enquanto Kauan se aproxima com carinho. O que vocês querem fazer primeiro?',
+        choices: [
+          { label: 'Pegar a Flor Estelar e dar as mãos (+25 pts)', pts: 25, item: 'Flor Estelar', next: 1, tag: 'sweet' },
+          { label: 'Explorar o caminho das lanternas (+15 pts)', pts: 15, item: 'Lanterna de Luz', next: 1, tag: 'adventurous' }
+        ]
+      },
+      {
+        num: 2,
+        title: 'Capítulo 2 — Brisa da Praia ao Pôr do Sol',
+        mission: 'Missão: Encontre a Concha Perolada e tirem uma foto',
+        scene: 'beach',
+        item: 'Concha Perolada',
+        text: 'O céu fica rosa e dourado sobre o mar. Kauan segura a mão de Kauany perto das ondas tranquilas.',
+        choices: [
+          { label: 'Guardar a Concha Perolada e tirar foto (+30 pts)', pts: 30, item: 'Concha Perolada', next: 2, tag: 'sweet' },
+          { label: 'Caminhar até o pier ao entardecer (+20 pts)', pts: 20, item: 'Estrela do Mar', next: 2, tag: 'adventurous' }
+        ]
+      },
+      {
+        num: 3,
+        title: 'Capítulo 3 — O Portal da Floresta & Castelo',
+        mission: 'Missão: Encontre o Cristal do Coração',
+        scene: 'castle',
+        item: 'Cristal do Coração',
+        text: 'Entre árvores brilhantes e torres de um castelo romântico, uma surpresa escondida aguarda o casal.',
+        choices: [
+          { label: 'Abrir o baú do Cristal do Coração (+35 pts)', pts: 35, item: 'Cristal do Coração', next: 3, tag: 'sweet' },
+          { label: 'Dançar no pátio iluminado (+25 pts)', pts: 25, item: 'Chave Dourada', next: 3, tag: 'adventurous' }
+        ]
+      },
+      {
+        num: 4,
+        title: 'Capítulo 4 — Noite na Cidade, Parque e Céu Galáctico',
+        mission: 'Missão: Faça um pedido sob as estrelas e escolha o final',
+        scene: 'galaxy',
+        item: 'Estrela Cadente',
+        text: 'Das luzes da cidade e da roda-gigante até o céu galáctico, Kauany e Kauan vivem o momento mais especial de Nosso Universo.',
+        choices: [
+          { label: 'Final Eterno: Promessa sob as Estrelas (+50 pts)', pts: 50, item: 'Estrela Cadente', ending: 'Final Eterno — Nosso Universo Iluminado' },
+          { label: 'Final Aventura: Viagem sem Fim pelo Cosmos (+45 pts)', pts: 45, item: 'Bússola Cósmica', ending: 'Final Aventura — Exploradores do Amor' }
+        ]
       }
-
-      let gameState = loadSave() || defaultState();
-
-      function loadSave() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return null;
-          const parsed = JSON.parse(raw);
-          const base = defaultState();
-          return {
-            ...base,
-            ...parsed,
-            audio: { ...base.audio, ...(parsed.audio || {}) },
-            kauany: { ...base.kauany, ...(parsed.kauany || {}) },
-            kauan: { ...base.kauan, ...(parsed.kauan || {}) },
-            playerPos: { ...base.playerPos, ...(parsed.playerPos || {}) }
-          };
-        } catch (_) {
-          return null;
-        }
-      }
-
-      function persistState() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
-          refreshMenuButtons();
-        } catch (_) {}
-      }
-
-      // =========================================================
-      // ÁUDIO ROMÂNTICO (WEB AUDIO API — SEM ARQUIVOS EXTERNOS)
-      // =========================================================
-      const AudioEngine = {
-        ctx: null,
-        musicTimer: null,
-        stepIndex: 0,
-        // Gentle romantic chord progression (Fmaj7 - Em7 - Dm7 - Cmaj7) in Hz
-        melody: [
-          349.23, 440.00, 523.25, 659.25,
-          329.63, 392.00, 493.88, 587.33,
-          293.66, 349.23, 440.00, 523.25,
-          261.63, 329.63, 392.00, 523.25
-        ],
-
-        ensureCtx() {
-          if (!this.ctx) {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (AC) {
-              this.ctx = new AC();
-            }
-          }
-          if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
-        },
-
-        playClick() {
-          if (!gameState.audio.sfxOn) return;
-          this.ensureCtx();
-          if (!this.ctx) return;
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(660, now);
-          osc.frequency.exponentialRampToValueAtTime(880, now + 0.07);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.085);
-        },
-
-        playInteraction() {
-          if (!gameState.audio.sfxOn) return;
-          this.ensureCtx();
-          if (!this.ctx) return;
-          const notes = [523.25, 659.25, 783.99];
-          notes.forEach((freq, idx) => {
-            const now = this.ctx.currentTime + idx * 0.075;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, now);
-            gain.gain.setValueAtTime(0.065, now);
-            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.19);
-          });
-        },
-
-        playSpecial() {
-          if (!gameState.audio.sfxOn) return;
-          this.ensureCtx();
-          if (!this.ctx) return;
-          const chord = [523.25, 659.25, 783.99, 1046.5];
-          chord.forEach((freq, idx) => {
-            const now = this.ctx.currentTime + idx * 0.06;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now);
-            gain.gain.setValueAtTime(0.075, now);
-            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.42);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.44);
-          });
-        },
-
-        startMusicLoop() {
-          if (this.musicTimer) return;
-          this.musicTimer = setInterval(() => {
-            if (!gameState.audio.musicOn) return;
-            this.ensureCtx();
-            if (!this.ctx || this.ctx.state !== 'running') return;
-            const now = this.ctx.currentTime;
-            const freq = this.melody[this.stepIndex % this.melody.length];
-            this.stepIndex++;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now);
-            gain.gain.setValueAtTime(0.0001, now);
-            gain.gain.linearRampToValueAtTime(0.028, now + 0.08);
-            gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.52);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.55);
-          }, 480);
-        }
-      };
-
-      // =========================================================
-      // NOTIFICAÇÕES, PONTUAÇÃO & CONQUISTAS
-      // =========================================================
-      let toastTimeout = null;
-      function showToast(text, icon = '💗') {
-        const box = document.getElementById('toast-box');
-        document.getElementById('toast-icon').textContent = icon;
-        document.getElementById('toast-text').textContent = text;
-        box.classList.remove('hidden');
-        if (toastTimeout) clearTimeout(toastTimeout);
-        toastTimeout = setTimeout(() => {
-          box.classList.add('hidden');
-        }, 3000);
-      }
-
-      function addScore(pts) {
-        gameState.score = Math.max(0, gameState.score + pts);
-      }
-
-      function addLove(delta) {
-        gameState.love = Math.max(0, gameState.love + delta);
-      }
-
-      function unlockAchievement(id) {
-        if (gameState.achievements.includes(id)) return;
-        gameState.achievements.push(id);
-        const ach = ACHIEVEMENTS.find(a => a.id === id);
-        if (ach) {
-          addScore(100);
-          AudioEngine.playSpecial();
-          showToast(`Conquista desbloqueada: ${ach.title} (+100 pts)`, '🏅');
-        }
-      }
-
-      function collectSceneSurprise(sceneObj) {
-        if (!gameState.collectibles.includes(sceneObj.id)) {
-          gameState.collectibles.push(sceneObj.id);
-          addScore(150);
-          addLove(2);
-          AudioEngine.playSpecial();
-          spawnBurst(gameState.playerPos.x, 1.3, gameState.playerPos.z, 0xfde047);
-          showToast(`Surpresa encontrada: ${sceneObj.surprise}! (+150 pts)`, '🎁');
-          if (gameState.collectibles.length >= 3) {
-            unlockAchievement('star_seeker');
-          }
-          persistState();
-          updateHUD();
-        } else {
-          AudioEngine.playInteraction();
-          showToast(`${sceneObj.surprise} já faz parte do seu álbum!`, '✨');
-        }
-      }
-
-      // =========================================================
-      // CENA 3D (THREE.JS) — 8 CENÁRIOS, PERSONAGENS & ANIMAÇÕES
-      // =========================================================
-      const canvas = document.getElementById('scene-canvas');
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 140);
-
-      // Lighting
-      const hemiLight = new THREE.HemisphereLight(0xffd6ec, 0x1e1b4b, 0.9);
-      scene.add(hemiLight);
-
-      const dirLight = new THREE.DirectionalLight(0xfff1f2, 1.15);
-      dirLight.position.set(8, 15, 10);
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.width = 1024;
-      dirLight.shadow.mapSize.height = 1024;
-      dirLight.shadow.camera.near = 2;
-      dirLight.shadow.camera.far = 42;
-      const dCam = 13;
-      dirLight.shadow.camera.left = -dCam;
-      dirLight.shadow.camera.right = dCam;
-      dirLight.shadow.camera.top = dCam;
-      dirLight.shadow.camera.bottom = -dCam;
-      scene.add(dirLight);
-
-      const rimLight = new THREE.PointLight(0xc084fc, 0.85, 25);
-      rimLight.position.set(-6, 5, -5);
-      scene.add(rimLight);
-
-      // Groups
-      const envGroup = new THREE.Group();
-      const propsGroup = new THREE.Group();
-      const particlesGroup = new THREE.Group();
-      const burstGroup = new THREE.Group();
-      scene.add(envGroup, propsGroup, particlesGroup, burstGroup);
-
-      // Collectible marker mesh (clickable / touchable in 3D)
-      let surpriseMesh = null;
-
-      function getColorHex(colorId) {
-        const found = OUTFIT_COLORS.find(c => c.id === colorId);
-        return found ? found.hex : 0xf472b6;
-      }
-
-      // Build expressive stylized 3D character for Kauany or Kauan
-      function buildCharacterMesh(role) {
-        const root = new THREE.Group();
-
-        const skinHex = role === 'kauany' ? 0xb87a56 : 0xf2ccb5;
-        const hairHex = 0x1b1626;
-        const cfg = role === 'kauany' ? gameState.kauany : gameState.kauan;
-        const outfitHex = getColorHex(cfg.colorId);
-        const shoeHex = cfg.shoes === 'Tênis Fashion' ? 0xf8fafc : (cfg.shoes === 'Sapatilha / Loafer' ? 0xf472b6 : 0x6d28d9);
-
-        const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.55 });
-        const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.45 });
-        const outfitMat = new THREE.MeshStandardMaterial({ color: outfitHex, roughness: 0.45, metalness: 0.08 });
-        const shoeMat = new THREE.MeshStandardMaterial({ color: shoeHex, roughness: 0.5 });
-
-        // Legs & Shoes
-        const legGeo = new THREE.CylinderGeometry(0.11, 0.095, 0.65, 12);
-        const leftLeg = new THREE.Mesh(legGeo, skinMat);
-        leftLeg.position.set(-0.16, 0.34, 0);
-        leftLeg.castShadow = true;
-
-        const rightLeg = new THREE.Mesh(legGeo, skinMat);
-        rightLeg.position.set(0.16, 0.34, 0);
-        rightLeg.castShadow = true;
-
-        const shoeGeo = new THREE.BoxGeometry(0.22, 0.14, 0.34);
-        const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
-        leftShoe.position.set(0, -0.32, 0.05);
-        leftShoe.castShadow = true;
-        leftLeg.add(leftShoe);
-
-        const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
-        rightShoe.position.set(0, -0.32, 0.05);
-        rightShoe.castShadow = true;
-        rightLeg.add(rightShoe);
-
-        root.add(leftLeg, rightLeg);
-
-        // Torso / Outfit
-        const torsoGroup = new THREE.Group();
-        torsoGroup.position.set(0, 0.96, 0);
-
-        if (role === 'kauany') {
-          if (cfg.outfit === 'Vestido Romântico') {
-            const bodice = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.42, 14), outfitMat);
-            bodice.position.y = 0.14;
-            bodice.castShadow = true;
-            const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.55, 18), outfitMat);
-            skirt.position.y = -0.22;
-            skirt.castShadow = true;
-            torsoGroup.add(bodice, skirt);
-          } else if (cfg.outfit === 'Conjunto Moderno') {
-            const top = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.28), outfitMat);
-            top.position.y = 0.18;
-            top.castShadow = true;
-            const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 0.32, 16), outfitMat);
-            skirt.position.y = -0.14;
-            skirt.castShadow = true;
-            torsoGroup.add(top, skirt);
-          } else {
-            const top = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.36, 14), skinMat);
-            top.position.y = 0.14;
-            const cardi = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.46, 0.32), outfitMat);
-            cardi.position.y = 0.08;
-            cardi.castShadow = true;
-            torsoGroup.add(top, cardi);
-          }
-        } else {
-          // Kauan
-          if (cfg.outfit === 'Jaqueta Moderna') {
-            const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.58, 0.32), outfitMat);
-            jacket.position.y = 0.08;
-            jacket.castShadow = true;
-            torsoGroup.add(jacket);
-          } else if (cfg.outfit === 'Suéter Estilo') {
-            const sweater = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.56, 14), outfitMat);
-            sweater.position.y = 0.08;
-            sweater.castShadow = true;
-            torsoGroup.add(sweater);
-          } else {
-            const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.29), outfitMat);
-            shirt.position.y = 0.08;
-            shirt.castShadow = true;
-            torsoGroup.add(shirt);
-          }
-        }
-
-        // Arms
-        const armGeo = new THREE.CylinderGeometry(0.085, 0.075, 0.56, 10);
-        const leftArmPivot = new THREE.Group();
-        leftArmPivot.position.set(-0.34, 0.28, 0);
-        const leftArmMesh = new THREE.Mesh(armGeo, skinMat);
-        leftArmMesh.position.y = -0.24;
-        leftArmMesh.castShadow = true;
-        leftArmPivot.add(leftArmMesh);
-
-        const rightArmPivot = new THREE.Group();
-        rightArmPivot.position.set(0.34, 0.28, 0);
-        const rightArmMesh = new THREE.Mesh(armGeo, skinMat);
-        rightArmMesh.position.y = -0.24;
-        rightArmMesh.castShadow = true;
-        rightArmPivot.add(rightArmMesh);
-
-        torsoGroup.add(leftArmPivot, rightArmPivot);
-        root.add(torsoGroup);
-
-        // Head & Hair
-        const headGroup = new THREE.Group();
-        headGroup.position.set(0, 1.54, 0);
-
-        const headScaleY = cfg.appearance === 'Doce & Sereno' ? 1.03 : 1.0;
-        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 16), skinMat);
-        headMesh.scale.set(1, headScaleY, 0.98);
-        headMesh.castShadow = true;
-        headGroup.add(headMesh);
-
-        // Delicate eyes & gentle blush
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
-        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeMat);
-        eyeL.position.set(-0.09, 0.02, 0.24);
-        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeMat);
-        eyeR.position.set(0.09, 0.02, 0.24);
-
-        const blushMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
-        const blushL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), blushMat);
-        blushL.scale.set(1.2, 0.6, 0.5);
-        blushL.position.set(-0.14, -0.04, 0.23);
-        const blushR = blushL.clone();
-        blushR.position.x = 0.14;
-
-        headGroup.add(eyeL, eyeR, blushL, blushR);
-
-        // Straight dark hair (medium length for Kauany, stylish straight dark for Kauan)
-        const crownHair = new THREE.Mesh(
-          new THREE.SphereGeometry(0.288, 18, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
-          hairMat
-        );
-        crownHair.position.set(0, 0.03, -0.02);
-        crownHair.castShadow = true;
-        headGroup.add(crownHair);
-
-        if (role === 'kauany') {
-          // Straight dark medium-length hair falling around shoulders
-          const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.18), hairMat);
-          backHair.position.set(0, -0.18, -0.14);
-          backHair.castShadow = true;
-
-          const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.48, 0.24), hairMat);
-          sideL.position.set(-0.24, -0.14, -0.02);
-          sideL.castShadow = true;
-
-          const sideR = sideL.clone();
-          sideR.position.x = 0.24;
-
-          headGroup.add(backHair, sideL, sideR);
-        } else {
-          // Kauan straight dark neat hair
-          const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.16), hairMat);
-          fringe.position.set(0, 0.14, 0.16);
-          fringe.rotation.x = 0.15;
-          const nape = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.22, 0.16), hairMat);
-          nape.position.set(0, -0.04, -0.16);
-          headGroup.add(fringe, nape);
-        }
-
-        if (cfg.hair === 'Meio Preso') {
-          const bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), hairMat);
-          bun.position.set(0, 0.24, -0.18);
-          headGroup.add(bun);
-        } else if (cfg.hair === 'Franja Delicada') {
-          const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.08), hairMat);
-          bangs.position.set(0, 0.11, 0.23);
-          headGroup.add(bangs);
-        }
-
-        // Accessories
-        if (cfg.accessory === 'Presilha Estrela') {
-          const star = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.075, 0),
-            new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.35 })
-          );
-          star.position.set(0.18, 0.2, 0.15);
-          headGroup.add(star);
-        } else if (cfg.accessory === 'Colar Coração') {
-          const pendant = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.065, 0),
-            new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xec4899, emissiveIntensity: 0.4 })
-          );
-          pendant.position.set(0, -0.34, 0.22);
-          headGroup.add(pendant);
-        } else if (cfg.accessory === 'Óculos Estil') {
-          const gMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5, roughness: 0.2 });
-          const gl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.04), gMat);
-          gl.position.set(-0.09, 0.02, 0.26);
-          const gr = gl.clone();
-          gr.position.x = 0.09;
-          headGroup.add(gl, gr);
-        }
-
-        root.add(headGroup);
-
-        root.userData = {
-          role,
-          leftLeg,
-          rightLeg,
-          leftArmPivot,
-          rightArmPivot,
-          torsoGroup,
-          headGroup
-        };
-        return root;
-      }
-
-      let kauanyMesh = buildCharacterMesh('kauany');
-      let kauanMesh = buildCharacterMesh('kauan');
-      scene.add(kauanyMesh, kauanMesh);
-
-      function rebuildCharacters() {
-        scene.remove(kauanyMesh);
-        scene.remove(kauanMesh);
-        kauanyMesh = buildCharacterMesh('kauany');
-        kauanMesh = buildCharacterMesh('kauan');
-        scene.add(kauanyMesh, kauanMesh);
-      }
-
-      // Build 1 of the 8 distinct 3D environments
-      let particlesData = [];
-      function buildEnvironment(sceneId) {
-        while (envGroup.children.length) envGroup.remove(envGroup.children[0]);
-        while (propsGroup.children.length) propsGroup.remove(propsGroup.children[0]);
-        while (particlesGroup.children.length) particlesGroup.remove(particlesGroup.children[0]);
-        particlesData = [];
-
-        const sObj = SCENES.find(s => s.id === sceneId) || SCENES[0];
-        scene.background = new THREE.Color(sObj.skyTop);
-        scene.fog = new THREE.FogExp2(sObj.fog, 0.022);
-        hemiLight.color.setHex(sObj.ambient);
-        dirLight.color.setHex(sObj.light);
-
-        // Ground & romantic path
-        const ground = new THREE.Mesh(
-          new THREE.CircleGeometry(24, 40),
-          new THREE.MeshStandardMaterial({ color: sObj.ground, roughness: 0.85 })
-        );
-        ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
-        envGroup.add(ground);
-
-        const path = new THREE.Mesh(
-          new THREE.RingGeometry(1.2, 4.4, 32),
-          new THREE.MeshStandardMaterial({ color: sObj.path, roughness: 0.7 })
-        );
-        path.rotation.x = -Math.PI / 2;
-        path.position.y = 0.02;
-        path.receiveShadow = true;
-        envGroup.add(path);
-
-        // Environment-specific 3D landmarks
-        const addTreeOrPillar = (x, z, h, r, col, topCol) => {
-          const trunk = new THREE.Mesh(
-            new THREE.CylinderGeometry(r * 0.4, r * 0.55, h, 8),
-            new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 })
-          );
-          trunk.position.set(x, h * 0.5, z);
-          trunk.castShadow = true;
-          const crown = new THREE.Mesh(
-            new THREE.DodecahedronGeometry(r * 1.4, 0),
-            new THREE.MeshStandardMaterial({ color: topCol, roughness: 0.5 })
-          );
-          crown.position.set(x, h + r * 0.8, z);
-          crown.castShadow = true;
-          propsGroup.add(trunk, crown);
-        };
-
-        if (sceneId === 'jardim_magico') {
-          for (let i = 0; i < 8; i++) {
-            const ang = (i / 8) * Math.PI * 2;
-            addTreeOrPillar(Math.cos(ang) * 7.5, Math.sin(ang) * 7.5, 2.2, 0.75, 0x5c3a63, i % 2 === 0 ? 0xf472b6 : 0xc084fc);
-          }
-        } else if (sceneId === 'praia_por_do_sol') {
-          const sea = new THREE.Mesh(
-            new THREE.PlaneGeometry(45, 16),
-            new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.2 })
-          );
-          sea.rotation.x = -Math.PI / 2;
-          sea.position.set(0, -0.05, -12);
-          envGroup.add(sea);
-          addTreeOrPillar(-6.5, 3.5, 3.2, 0.5, 0x7c4a2d, 0xfb7185);
-          addTreeOrPillar(6.8, 2.8, 3.0, 0.5, 0x7c4a2d, 0xfbbf24);
-        } else if (sceneId === 'floresta_encantada') {
-          for (let i = 0; i < 10; i++) {
-            const ang = (i / 10) * Math.PI * 2;
-            addTreeOrPillar(Math.cos(ang) * 7.2, Math.sin(ang) * 7.2, 3.0, 0.85, 0x2d2438, 0x34d399);
-          }
-        } else if (sceneId === 'castelo_romantico') {
-          const towerMat = new THREE.MeshStandardMaterial({ color: 0xe9d5ff, roughness: 0.5 });
-          const roofMat = new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.4 });
-          [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]].forEach(([tx, tz]) => {
-            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.1, 4.2, 12), towerMat);
-            base.position.set(tx, 2.1, tz);
-            base.castShadow = true;
-            const roof = new THREE.Mesh(new THREE.ConeGeometry(1.25, 1.8, 12), roofMat);
-            roof.position.set(tx, 5.1, tz);
-            roof.castShadow = true;
-            propsGroup.add(base, roof);
-          });
-        } else if (sceneId === 'cidade_noite') {
-          const bCols = [0x1e293b, 0x312e81, 0x1e1b4b];
-          for (let i = 0; i < 8; i++) {
-            const ang = (i / 8) * Math.PI * 2;
-            const h = 3.5 + (i % 4) * 1.4;
-            const bldg = new THREE.Mesh(
-              new THREE.BoxGeometry(1.6, h, 1.6),
-              new THREE.MeshStandardMaterial({ color: bCols[i % bCols.length], roughness: 0.4, metalness: 0.3 })
-            );
-            bldg.position.set(Math.cos(ang) * 8.2, h * 0.5, Math.sin(ang) * 8.2);
-            bldg.castShadow = true;
-            propsGroup.add(bldg);
-          }
-        } else if (sceneId === 'ceu_galactico') {
-          for (let i = 0; i < 7; i++) {
-            const ang = (i / 7) * Math.PI * 2;
-            const orb = new THREE.Mesh(
-              new THREE.OctahedronGeometry(0.75, 1),
-              new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.45 })
-            );
-            orb.position.set(Math.cos(ang) * 6.8, 1.8 + (i % 3) * 0.7, Math.sin(ang) * 6.8);
-            propsGroup.add(orb);
-          }
-        } else if (sceneId === 'quarto_aconchegante') {
-          const lamp = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.45, 0.65, 1.5, 14),
-            new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xdb2777, emissiveIntensity: 0.35 })
-          );
-          lamp.position.set(-4.5, 0.75, -3.5);
-          lamp.castShadow = true;
-          const cushion = new THREE.Mesh(
-            new THREE.SphereGeometry(0.7, 14, 12),
-            new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.7 })
-          );
-          cushion.scale.set(1.2, 0.55, 1.2);
-          cushion.position.set(4.2, 0.35, -3.2);
-          propsGroup.add(lamp, cushion);
-        } else if (sceneId === 'parque_diversoes') {
-          // Stylized Ferris wheel arch
-          const wheel = new THREE.Mesh(
-            new THREE.TorusGeometry(3.2, 0.14, 10, 28),
-            new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xec4899, emissiveIntensity: 0.35 })
-          );
-          wheel.position.set(0, 3.6, -7.5);
-          propsGroup.add(wheel);
-          addTreeOrPillar(-6, -5, 2.0, 0.55, 0x312e81, 0x38bdf8);
-          addTreeOrPillar(6, -5, 2.0, 0.55, 0x312e81, 0xfbbf24);
-        }
-
-        // Hidden surprise collectible in this scene
-        const alreadyCollected = gameState.collectibles.includes(sceneId);
-        surpriseMesh = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.36, 0),
-          new THREE.MeshStandardMaterial({
-            color: alreadyCollected ? 0x94a3b8 : 0xfde047,
-            emissive: alreadyCollected ? 0x334155 : 0xf59e0b,
-            emissiveIntensity: alreadyCollected ? 0.15 : 0.65,
-            roughness: 0.25
-          })
-        );
-        surpriseMesh.position.set(3.4, 0.85, -2.6);
-        surpriseMesh.castShadow = true;
-        surpriseMesh.userData = { isSurprise: true, sceneId };
-        propsGroup.add(surpriseMesh);
-
-        // Ambient floating particles (hearts / stars / light motes)
-        const pGeo = new THREE.OctahedronGeometry(0.11, 0);
-        const pMat = new THREE.MeshBasicMaterial({ color: sObj.particleColor });
-        for (let i = 0; i < 42; i++) {
-          const pm = new THREE.Mesh(pGeo, pMat);
-          pm.position.set(
-            (Math.random() - 0.5) * 18,
-            0.6 + Math.random() * 6.5,
-            (Math.random() - 0.5) * 18
-          );
-          particlesGroup.add(pm);
-          particlesData.push({
-            mesh: pm,
-            baseY: pm.position.y,
-            speed: 0.8 + Math.random() * 1.4,
-            phase: Math.random() * Math.PI * 2
-          });
-        }
-      }
-
-      // Burst effect for romantic interactions & discoveries
-      let bursts = [];
-      function spawnBurst(x, y, z, colorHex = 0xf472b6) {
-        const geo = new THREE.OctahedronGeometry(0.12, 0);
-        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
-        for (let i = 0; i < 14; i++) {
-          const m = new THREE.Mesh(geo, mat);
-          m.position.set(x, y, z);
-          const angle = (i / 14) * Math.PI * 2;
-          const spd = 1.2 + Math.random() * 1.8;
-          burstGroup.add(m);
-          bursts.push({
-            mesh: m,
-            vx: Math.cos(angle) * spd,
-            vy: 1.5 + Math.random() * 2.2,
-            vz: Math.sin(angle) * spd,
-            life: 0.9
-          });
-        }
-      }
-
-      // =========================================================
-      // CAMERA & MOVEMENT CONTROLS (KEYBOARD, MOUSE & TOUCH)
-      // =========================================================
-      const camState = {
-        yaw: 0.35,
-        pitch: 0.58,
-        distance: 10.5,
-        dragging: false,
-        lastX: 0,
-        lastY: 0,
-        moved: false
-      };
-
-      const keysDown = new Set();
-      const padDir = { x: 0, z: 0 };
-      let actionTimer = 0;
-
-      window.addEventListener('keydown', (e) => {
-        keysDown.add(e.key.toLowerCase());
-      });
-      window.addEventListener('keyup', (e) => {
-        keysDown.delete(e.key.toLowerCase());
-      });
-
-      const raycaster = new THREE.Raycaster();
-      const pointerNDC = new THREE.Vector2();
-
-      canvas.addEventListener('pointerdown', (e) => {
-        AudioEngine.ensureCtx();
-        camState.dragging = true;
-        camState.lastX = e.clientX;
-        camState.lastY = e.clientY;
-        camState.moved = false;
-      });
-
-      window.addEventListener('pointermove', (e) => {
-        if (!camState.dragging) return;
-        const dx = e.clientX - camState.lastX;
-        const dy = e.clientY - camState.lastY;
-        if (Math.hypot(dx, dy) > 4) camState.moved = true;
-        camState.yaw -= dx * 0.007;
-        camState.pitch = Math.max(0.22, Math.min(1.25, camState.pitch + dy * 0.005));
-        camState.lastX = e.clientX;
-        camState.lastY = e.clientY;
-      });
-
-      window.addEventListener('pointerup', (e) => {
-        if (!camState.dragging) return;
-        camState.dragging = false;
-        if (!camState.moved && gameState.hasStarted) {
-          const rect = canvas.getBoundingClientRect();
-          pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-          raycaster.setFromCamera(pointerNDC, camera);
-          const hits = raycaster.intersectObjects(propsGroup.children, true);
-          for (const h of hits) {
-            if (h.object.userData && h.object.userData.isSurprise) {
-              const sObj = SCENES.find(s => s.id === h.object.userData.sceneId);
-              if (sObj) collectSceneSurprise(sObj);
-              return;
-            }
-          }
-          // Gentle romantic heart burst where tapped
-          const pt = new THREE.Vector3();
-          raycaster.ray.at(8, pt);
-          spawnBurst(
-            Math.max(-6, Math.min(6, pt.x)),
-            Math.max(0.8, Math.min(3, pt.y)),
-            Math.max(-6, Math.min(6, pt.z)),
-            0xf472b6
-          );
-          AudioEngine.playInteraction();
-        }
-      });
-
-      canvas.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        camState.distance = Math.max(5.5, Math.min(18, camState.distance + e.deltaY * 0.008));
-      }, { passive: false });
-
-      function bindHoldButton(btnId, dx, dz) {
-        const el = document.getElementById(btnId);
-        const setVal = (active) => {
-          padDir.x = active ? dx : 0;
-          padDir.z = active ? dz : 0;
-          if (active) {
-            gameState.coupleAction = 'walk';
-            gameState.coupleStatusText = '🚶‍♀️🚶‍♂️ Kauany & Kauan caminhando juntos';
-          }
-        };
-        el.addEventListener('pointerdown', (e) => { e.stopPropagation(); AudioEngine.playClick(); setVal(true); });
-        ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => {
-          el.addEventListener(ev, () => setVal(false));
-        });
-      }
-
-      bindHoldButton('pad-up', 0, -1);
-      bindHoldButton('pad-down', 0, 1);
-      bindHoldButton('pad-left', -1, 0);
-      bindHoldButton('pad-right', 1, 0);
-
-      document.getElementById('pad-center').addEventListener('click', (e) => {
-        e.stopPropagation();
-        triggerCoupleInteraction('hug');
-      });
-
-      document.getElementById('cam-rot-l').addEventListener('click', () => { AudioEngine.playClick(); camState.yaw -= 0.32; });
-      document.getElementById('cam-rot-r').addEventListener('click', () => { AudioEngine.playClick(); camState.yaw += 0.32; });
-      document.getElementById('cam-zoom-in').addEventListener('click', () => { AudioEngine.playClick(); camState.distance = Math.max(5.5, camState.distance - 1.4); });
-      document.getElementById('cam-zoom-out').addEventListener('click', () => { AudioEngine.playClick(); camState.distance = Math.min(18, camState.distance + 1.4); });
-
-      // =========================================================
-      // INTERAÇÕES DO CASAL
-      // =========================================================
-      function triggerCoupleInteraction(action) {
-        AudioEngine.playInteraction();
-        gameState.coupleAction = action;
-        actionTimer = 2.6;
-        unlockAchievement('first_touch');
-
-        const px = gameState.playerPos.x;
-        const pz = gameState.playerPos.z;
-
-        if (action === 'walk') {
-          gameState.coupleStatusText = '🚶‍♀️🚶‍♂️ Andando juntos pelo cenário';
-          addScore(15);
-          showToast('Kauany e Kauan caminham lado a lado.', '🚶‍♀️');
-        } else if (action === 'hold_hands') {
-          gameState.coupleStatusText = '🤝 De mãos dadas com muito carinho';
-          addLove(1);
-          addScore(25);
-          unlockAchievement('hand_in_hand');
-          spawnBurst(px, 1.2, pz, 0xf472b6);
-          showToast('Mãos dadas! Sintonia romântica +1', '🤝');
-        } else if (action === 'hug') {
-          gameState.coupleStatusText = '🤗 Abraço carinhoso entre Kauany e Kauan';
-          addLove(2);
-          addScore(35);
-          unlockAchievement('warm_hug');
-          spawnBurst(px, 1.4, pz, 0xfb7185);
-          showToast('Um abraço bem apertado e cheio de amor!', '🤗');
-        } else if (action === 'gift') {
-          gameState.coupleStatusText = '🎁 Trocando presentes simbólicos';
-          addLove(2);
-          addScore(45);
-          unlockAchievement('gift_giver');
-          spawnBurst(px, 1.3, pz, 0xfde047);
-          showToast('Kauany e Kauan trocaram um presente do coração!', '🎁');
-        } else if (action === 'talk') {
-          const lines = [
-            'Kauany: “Adoro como você me entende, Kauan.”',
-            'Kauan: “Você ilumina qualquer cenário, Kauany.”',
-            'Kauany & Kauan: “Nosso universo é o melhor lugar.”'
-          ];
-          const chosenLine = lines[Math.floor(Math.random() * lines.length)];
-          gameState.coupleStatusText = `💬 ${chosenLine}`;
-          addLove(1);
-          addScore(20);
-          showToast(chosenLine, '💬');
-        } else if (action === 'photo') {
-          const flash = document.getElementById('photo-flash');
-          flash.classList.remove('hidden', 'photo-flash');
-          void flash.offsetWidth;
-          flash.classList.add('photo-flash');
-          const sObj = SCENES.find(s => s.id === gameState.sceneId) || SCENES[0];
-          const label = `${sObj.icon} ${sObj.name} (${gameState.coupleAction})`;
-          gameState.photos.push(label);
-          gameState.coupleStatusText = `📸 Foto tirada em ${sObj.name}!`;
-          addScore(40);
-          unlockAchievement('photo_memory');
-          showToast(`Foto guardada no álbum: ${sObj.name}!`, '📸');
-        } else if (action === 'dance') {
-          gameState.coupleStatusText = '💃🕺 Dançando juntos com suavidade';
-          addLove(2);
-          addScore(40);
-          spawnBurst(px, 1.3, pz, 0xc084fc);
-          showToast('Uma dança romântica cheia de harmonia!', '💃');
-        } else if (action === 'stargaze') {
-          gameState.coupleStatusText = '✨ Sentados observando o céu juntos';
-          addLove(2);
-          addScore(35);
-          spawnBurst(px, 1.5, pz, 0x93c5fd);
-          showToast('Observando o céu lado a lado em paz.', '✨');
-        } else if (action === 'mission') {
-          const sObj = SCENES.find(s => s.id === gameState.sceneId) || SCENES[0];
-          if (!gameState.completedQuests.includes(sObj.id)) {
-            gameState.completedQuests.push(sObj.id);
-            addLove(2);
-            addScore(80);
-            AudioEngine.playSpecial();
-            spawnBurst(px, 1.5, pz, 0xfde047);
-            showToast(`Missão romântica em ${sObj.name} concluída! (+80 pts)`, '🌟');
-          } else {
-            addScore(25);
-            showToast(`Você já completou a missão de ${sObj.name}! (+25 pts)`, '🌟');
-          }
-          gameState.coupleStatusText = `🌟 Momento especial concluído em ${sObj.name}`;
-        }
-
-        persistState();
-        updateHUD();
-      }
-
-      document.querySelectorAll('.act-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          triggerCoupleInteraction(btn.dataset.act);
-        });
-      });
-
-      // =========================================================
-      // HISTÓRIA, ESCOLHAS, CENÁRIOS, PERSONALIZAÇÃO & ÁLBUM
-      // =========================================================
-      function switchScreen(targetId) {
-        ['screen-menu', 'screen-intro', 'game-hud'].forEach(id => {
-          const el = document.getElementById(id);
-          if (id === targetId) {
-            el.classList.remove('screen-hidden');
-            el.classList.add('screen-visible');
-          } else {
-            el.classList.remove('screen-visible');
-            el.classList.add('screen-hidden');
-          }
-        });
-      }
-
-      function enterGame(goToStory = false) {
-        gameState.hasStarted = true;
-        if (!gameState.visitedScenes.includes(gameState.sceneId)) {
-          gameState.visitedScenes.push(gameState.sceneId);
-        }
-        if (gameState.visitedScenes.length >= SCENES.length) {
-          unlockAchievement('world_traveler');
-        }
-        buildEnvironment(gameState.sceneId);
-        rebuildCharacters();
-        updateHUD();
-        persistState();
-        switchScreen('game-hud');
-        AudioEngine.startMusicLoop();
-        if (goToStory) {
-          openStoryModal();
-        }
-      }
-
-      function updateHUD() {
-        const chap = CHAPTERS.find(c => c.id === gameState.chapterId) || CHAPTERS[0];
-        const sObj = SCENES.find(s => s.id === gameState.sceneId) || SCENES[0];
-        document.getElementById('hud-chapter').textContent = `Cap. ${chap.id} • ${sObj.name}`;
-        document.getElementById('hud-scene-name').textContent = `Cenário: ${sObj.name}`;
-        document.getElementById('hud-love').textContent = String(gameState.love);
-        document.getElementById('hud-score').textContent = `${gameState.score} pts`;
-        document.getElementById('hud-collectibles').textContent = `${gameState.collectibles.length}/${SCENES.length}`;
-        document.getElementById('hud-couple-status').textContent = gameState.coupleStatusText;
-
-        const foundHere = gameState.collectibles.includes(sObj.id);
-        document.getElementById('hud-quest-text').textContent = foundHere
-          ? `Surpresa "${sObj.surprise}" coletada! Explore, interaja ou avance na história.`
-          : `Missão: Interaja com o casal e toque na surpresa brilhante (${sObj.surprise}) neste cenário.`;
-
-        document.getElementById('music-status-lbl').textContent = gameState.audio.musicOn ? 'Ligada' : 'Desligada';
-        document.getElementById('sfx-status-lbl').textContent = gameState.audio.sfxOn ? 'Ligados' : 'Desligados';
-      }
-
-      function refreshMenuButtons() {
-        const contBtn = document.getElementById('btn-continue-save');
-        const rstBtn = document.getElementById('btn-menu-restart');
-        if (gameState.hasStarted) {
-          const sObj = SCENES.find(s => s.id === gameState.sceneId) || SCENES[0];
-          document.getElementById('continue-label').textContent = `Continuar (${sObj.name} • ${gameState.score} pts)`;
-          contBtn.classList.remove('hidden');
-          rstBtn.classList.remove('hidden');
-        } else {
-          contBtn.classList.add('hidden');
-          rstBtn.classList.add('hidden');
-        }
-      }
-
-      // Story Modal
-      function openStoryModal() {
-        AudioEngine.playClick();
-        const modal = document.getElementById('modal-story');
-        const choicesEl = document.getElementById('story-choices');
-        const specialEl = document.getElementById('story-special-scene');
-        const endActionsEl = document.getElementById('story-ending-actions');
-        choicesEl.innerHTML = '';
-        endActionsEl.classList.add('hidden');
-
-        if (gameState.endingId && ENDINGS[gameState.endingId]) {
-          const endObj = ENDINGS[gameState.endingId];
-          document.getElementById('story-badge').textContent = '✦ Final da História';
-          document.getElementById('story-title').textContent = endObj.title;
-          document.getElementById('story-text').textContent = endObj.text;
-          specialEl.classList.remove('hidden');
-          specialEl.textContent = `Pontuação final: ${gameState.score} pts • Sintonia: 💗 ${gameState.love} • Itens: ${gameState.collectibles.length}/${SCENES.length}`;
-          endActionsEl.classList.remove('hidden');
-          modal.classList.remove('hidden');
-          return;
-        }
-
-        const chap = CHAPTERS.find(c => c.id === gameState.chapterId) || CHAPTERS[0];
-        document.getElementById('story-badge').textContent = `Capítulo ${chap.id} de ${CHAPTERS.length}`;
-        document.getElementById('story-title').textContent = chap.title;
-        document.getElementById('story-text').textContent = chap.text;
-        specialEl.classList.remove('hidden');
-        specialEl.textContent = chap.special;
-
-        chap.choices.forEach(ch => {
-          const btn = document.createElement('button');
-          btn.className = 'btn-soft w-full text-left p-3.5 rounded-2xl text-xs sm:text-sm font-medium text-pink-100 flex flex-col gap-1 cursor-pointer';
-          btn.innerHTML = `
-            <span class="font-bold text-white">✦ ${ch.label}</span>
-            <span class="text-[11px] text-purple-200/75">Sintonia +${ch.loveDelta} • Pontos +${ch.scoreDelta}</span>
-          `;
-          btn.addEventListener('click', () => {
-            AudioEngine.playSpecial();
-            addLove(ch.loveDelta);
-            addScore(ch.scoreDelta);
-            if (!gameState.pathTags.includes(ch.pathTag)) {
-              gameState.pathTags.push(ch.pathTag);
-            }
-
-            if (ch.nextChapter && ENDINGS[ch.nextChapter]) {
-              gameState.endingId = ch.nextChapter;
-              unlockAchievement('ending_reached');
-              persistState();
-              updateHUD();
-              openStoryModal();
-            } else {
-              gameState.chapterId = ch.nextChapter || Math.min(CHAPTERS.length, chap.id + 1);
-              const nextChapObj = CHAPTERS.find(c => c.id === gameState.chapterId);
-              if (nextChapObj && nextChapObj.sceneId) {
-                gameState.sceneId = nextChapObj.sceneId;
-                if (!gameState.visitedScenes.includes(gameState.sceneId)) {
-                  gameState.visitedScenes.push(gameState.sceneId);
-                }
-                if (gameState.visitedScenes.length >= SCENES.length) {
-                  unlockAchievement('world_traveler');
-                }
-                buildEnvironment(gameState.sceneId);
-              }
-              persistState();
-              updateHUD();
-              modal.classList.add('hidden');
-              if (ch.reply) showToast(ch.reply, '💗');
-            }
-          });
-          choicesEl.appendChild(btn);
-        });
-
-        modal.classList.remove('hidden');
-      }
-
-      // Customization Modal
-      let activeCustomRole = 'kauany';
-      function renderCustomizationModal() {
-        const kBtn = document.getElementById('tab-char-kauany');
-        const knBtn = document.getElementById('tab-char-kauan');
-        if (activeCustomRole === 'kauany') {
-          kBtn.className = 'btn-romance py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer';
-          knBtn.className = 'btn-soft py-2.5 rounded-2xl text-sm font-bold text-sky-100 cursor-pointer';
-        } else {
-          knBtn.className = 'btn-romance py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer';
-          kBtn.className = 'btn-soft py-2.5 rounded-2xl text-sm font-bold text-pink-100 cursor-pointer';
-        }
-
-        const cfg = activeCustomRole === 'kauany' ? gameState.kauany : gameState.kauan;
-        const outfitsList = activeCustomRole === 'kauany' ? KAUANY_OUTFITS : KAUAN_OUTFITS;
-        const container = document.getElementById('custom-controls');
-
-        const makeGroup = (label, options, currentVal, onSelect) => {
-          const wrapDiv = document.createElement('div');
-          const lbl = document.createElement('div');
-          lbl.className = 'font-bold text-pink-200 mb-1.5';
-          lbl.textContent = label;
-          wrapDiv.appendChild(lbl);
-
-          const rowDiv = document.createElement('div');
-          rowDiv.className = 'flex flex-wrap gap-1.5';
-
-          options.forEach(opt => {
-            const val = typeof opt === 'string' ? opt : opt.id;
-            const text = typeof opt === 'string' ? opt : opt.name;
-            const active = val === currentVal;
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = active
-              ? 'btn-romance px-3 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer'
-              : 'btn-soft px-3 py-1.5 rounded-xl text-xs font-medium text-purple-100 cursor-pointer';
-            b.textContent = text;
-            b.addEventListener('click', () => {
-              AudioEngine.playClick();
-              onSelect(val);
-              rebuildCharacters();
-              persistState();
-              renderCustomizationModal();
-            });
-            rowDiv.appendChild(b);
-          });
-
-          wrapDiv.appendChild(rowDiv);
-          return wrapDiv;
-        };
-
-        container.innerHTML = '';
-        container.appendChild(makeGroup('Roupa', outfitsList, cfg.outfit, v => { cfg.outfit = v; }));
-        container.appendChild(makeGroup('Cor da Roupa', OUTFIT_COLORS, cfg.colorId, v => { cfg.colorId = v; }));
-        container.appendChild(makeGroup('Penteado', HAIRSTYLES, cfg.hair, v => { cfg.hair = v; }));
-        container.appendChild(makeGroup('Acessório', ACCESSORIES, cfg.accessory, v => { cfg.accessory = v; }));
-        container.appendChild(makeGroup('Sapatos', SHOES, cfg.shoes, v => { cfg.shoes = v; }));
-        container.appendChild(makeGroup('Aparência', APPEARANCES, cfg.appearance, v => { cfg.appearance = v; }));
-      }
-
-      // Scenes Modal
-      function renderScenesModal() {
-        const grid = document.getElementById('scenes-grid');
-        grid.innerHTML = '';
-        SCENES.forEach(s => {
-          const isCurrent = s.id === gameState.sceneId;
-          const isVisited = gameState.visitedScenes.includes(s.id);
-          const card = document.createElement('button');
-          card.type = 'button';
-          card.className = isCurrent
-            ? 'btn-romance p-3.5 rounded-2xl text-left flex items-start gap-3 cursor-pointer'
-            : 'btn-soft p-3.5 rounded-2xl text-left flex items-start gap-3 cursor-pointer';
-          card.innerHTML = `
-            <span class="text-2xl">${s.icon}</span>
-            <div class="min-w-0">
-              <div class="font-bold text-sm text-white truncate">${s.name}</div>
-              <div class="text-[11px] text-purple-100/80">${isCurrent ? 'Cenário atual' : (isVisited ? 'Visitado' : 'Novo cenário')}</div>
-            </div>
-          `;
-          card.addEventListener('click', () => {
-            AudioEngine.playSpecial();
-            gameState.sceneId = s.id;
-            if (!gameState.visitedScenes.includes(s.id)) {
-              gameState.visitedScenes.push(s.id);
-              addScore(50);
-            }
-            if (gameState.visitedScenes.length >= SCENES.length) {
-              unlockAchievement('world_traveler');
-            }
-            buildEnvironment(s.id);
-            persistState();
-            updateHUD();
-            document.getElementById('modal-scenes').classList.add('hidden');
-            showToast(`Bem-vindos a ${s.name}!`, s.icon);
-          });
-          grid.appendChild(card);
-        });
-      }
-
-      // Album / Achievements Modal
-      function renderAlbumModal() {
-        const colBox = document.getElementById('collectibles-list');
-        colBox.innerHTML = '';
-        SCENES.forEach(s => {
-          const found = gameState.collectibles.includes(s.id);
-          const item = document.createElement('div');
-          item.className = found
-            ? 'rounded-2xl p-2.5 bg-pink-500/15 border border-pink-300/35 text-pink-100'
-            : 'rounded-2xl p-2.5 bg-white/5 border border-white/10 text-purple-200/50';
-          item.innerHTML = `
-            <div class="font-bold truncate">${found ? '🎁 ' + s.surprise : '🔒 ' + s.name}</div>
-            <div class="text-[10px] mt-0.5 leading-snug">${found ? s.surpriseDesc : 'Explore este cenário para descobrir.'}</div>
-          `;
-          colBox.appendChild(item);
-        });
-
-        const achBox = document.getElementById('achievements-list');
-        achBox.innerHTML = '';
-        ACHIEVEMENTS.forEach(a => {
-          const unlocked = gameState.achievements.includes(a.id);
-          const item = document.createElement('div');
-          item.className = unlocked
-            ? 'rounded-2xl p-2.5 bg-indigo-500/20 border border-sky-300/35 text-white'
-            : 'rounded-2xl p-2.5 bg-white/5 border border-white/10 text-purple-200/50';
-          item.innerHTML = `
-            <div class="font-bold">${unlocked ? '🏅 ' : '○ '}${a.title}</div>
-            <div class="text-[11px] opacity-85 mt-0.5">${a.desc}</div>
-          `;
-          achBox.appendChild(item);
-        });
-
-        document.getElementById('photo-count').textContent = String(gameState.photos.length);
-        const photosBox = document.getElementById('photos-list');
-        photosBox.innerHTML = '';
-        if (gameState.photos.length === 0) {
-          photosBox.innerHTML = '<span class="text-purple-200/60">Nenhuma foto tirada ainda. Use “📸 Tirar Foto” durante o jogo!</span>';
-        } else {
-          gameState.photos.forEach((p, idx) => {
-            const tag = document.createElement('span');
-            tag.className = 'px-3 py-1.5 rounded-xl bg-pink-500/15 border border-pink-300/30 text-pink-100 font-medium';
-            tag.textContent = `#${idx + 1} ${p}`;
-            photosBox.appendChild(tag);
-          });
-        }
-      }
-
-      // =========================================================
-      // WIRED BUTTONS & EVENTS
-      // =========================================================
-      document.getElementById('btn-start-new').addEventListener('click', () => {
-        AudioEngine.playClick();
-        switchScreen('screen-intro');
-      });
-
-      document.getElementById('btn-continue-save').addEventListener('click', () => {
-        AudioEngine.playClick();
-        enterGame(false);
-      });
-
-      document.getElementById('btn-menu-restart').addEventListener('click', () => {
-        AudioEngine.playClick();
-        const prevAudio = { ...gameState.audio };
-        gameState = defaultState();
-        gameState.audio = prevAudio;
-        persistState();
-        switchScreen('screen-intro');
-      });
-
-      document.getElementById('btn-intro-back').addEventListener('click', () => {
-        AudioEngine.playClick();
-        switchScreen('screen-menu');
-      });
-
-      document.getElementById('btn-intro-customize').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderCustomizationModal();
-        document.getElementById('modal-custom').classList.remove('hidden');
-      });
-
-      document.getElementById('btn-intro-begin').addEventListener('click', () => {
-        AudioEngine.playSpecial();
-        enterGame(true);
-      });
-
-      document.getElementById('btn-menu-custom').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderCustomizationModal();
-        document.getElementById('modal-custom').classList.remove('hidden');
-      });
-
-      document.getElementById('btn-menu-chapters').addEventListener('click', () => {
-        AudioEngine.playClick();
-        if (!gameState.hasStarted) {
-          gameState.hasStarted = true;
-          buildEnvironment(gameState.sceneId);
-          rebuildCharacters();
-          updateHUD();
-          persistState();
-          switchScreen('game-hud');
-          AudioEngine.startMusicLoop();
-        }
-        openStoryModal();
-      });
-
-      document.getElementById('btn-menu-album').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderAlbumModal();
-        document.getElementById('modal-album').classList.remove('hidden');
-      });
-
-      document.getElementById('btn-menu-audio').addEventListener('click', () => {
-        AudioEngine.playClick();
-        updateHUD();
-        document.getElementById('modal-audio').classList.remove('hidden');
-      });
-
-      // HUD buttons
-      document.getElementById('hud-btn-story').addEventListener('click', openStoryModal);
-      document.getElementById('hud-btn-custom').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderCustomizationModal();
-        document.getElementById('modal-custom').classList.remove('hidden');
-      });
-      document.getElementById('hud-btn-scenes').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderScenesModal();
-        document.getElementById('modal-scenes').classList.remove('hidden');
-      });
-      document.getElementById('hud-btn-album').addEventListener('click', () => {
-        AudioEngine.playClick();
-        renderAlbumModal();
-        document.getElementById('modal-album').classList.remove('hidden');
-      });
-      document.getElementById('hud-btn-sound').addEventListener('click', () => {
-        AudioEngine.playClick();
-        updateHUD();
-        document.getElementById('modal-audio').classList.remove('hidden');
-      });
-      document.getElementById('hud-btn-menu').addEventListener('click', () => {
-        AudioEngine.playClick();
-        refreshMenuButtons();
-        switchScreen('screen-menu');
-      });
-
-      // Modal close & toggles
-      document.getElementById('close-story').addEventListener('click', () => {
-        AudioEngine.playClick();
-        document.getElementById('modal-story').classList.add('hidden');
-      });
-      document.getElementById('close-custom').addEventListener('click', () => {
-        AudioEngine.playClick();
-        persistState();
-        document.getElementById('modal-custom').classList.add('hidden');
-      });
-      document.getElementById('close-scenes').addEventListener('click', () => {
-        AudioEngine.playClick();
-        document.getElementById('modal-scenes').classList.add('hidden');
-      });
-      document.getElementById('close-album').addEventListener('click', () => {
-        AudioEngine.playClick();
-        document.getElementById('modal-album').classList.add('hidden');
-      });
-      document.getElementById('close-audio').addEventListener('click', () => {
-        AudioEngine.playClick();
-        document.getElementById('modal-audio').classList.add('hidden');
-      });
-
-      document.getElementById('tab-char-kauany').addEventListener('click', () => {
-        AudioEngine.playClick();
-        activeCustomRole = 'kauany';
-        renderCustomizationModal();
-      });
-      document.getElementById('tab-char-kauan').addEventListener('click', () => {
-        AudioEngine.playClick();
-        activeCustomRole = 'kauan';
-        renderCustomizationModal();
-      });
-
-      document.getElementById('toggle-music-btn').addEventListener('click', () => {
-        gameState.audio.musicOn = !gameState.audio.musicOn;
-        if (gameState.audio.musicOn) AudioEngine.startMusicLoop();
-        AudioEngine.playClick();
-        persistState();
-        updateHUD();
-      });
-
-      document.getElementById('toggle-sfx-btn').addEventListener('click', () => {
-        gameState.audio.sfxOn = !gameState.audio.sfxOn;
-        persistState();
-        updateHUD();
-        if (gameState.audio.sfxOn) AudioEngine.playInteraction();
-      });
-
-      document.getElementById('btn-ending-restart').addEventListener('click', () => {
-        AudioEngine.playSpecial();
-        const prevAudio = { ...gameState.audio };
-        const prevCustomK = { ...gameState.kauany };
-        const prevCustomKn = { ...gameState.kauan };
-        gameState = defaultState();
-        gameState.audio = prevAudio;
-        gameState.kauany = prevCustomK;
-        gameState.kauan = prevCustomKn;
-        document.getElementById('modal-story').classList.add('hidden');
-        persistState();
-        enterGame(true);
-      });
-
-      document.getElementById('btn-ending-free').addEventListener('click', () => {
-        AudioEngine.playClick();
-        gameState.endingId = null;
-        persistState();
-        document.getElementById('modal-story').classList.add('hidden');
-        renderScenesModal();
-        document.getElementById('modal-scenes').classList.remove('hidden');
-      });
-
-      // Populate subtle hearts & stars in UI background
-      (function seedAmbientDecor() {
-        const box = document.getElementById('ambient-decor');
-        const glyphs = ['💗', '✦', '🌸', '✨', '💜'];
-        for (let i = 0; i < 16; i++) {
-          const span = document.createElement('span');
-          span.className = 'sparkle-item text-sm sm:text-base';
-          span.textContent = glyphs[i % glyphs.length];
-          span.style.left = `${(i * 19 + 7) % 96}%`;
-          span.style.top = `${(i * 23 + 11) % 90}%`;
-          span.style.animationDelay = `${(i * 0.65) % 6}s`;
-          box.appendChild(span);
-        }
-      })();
-
-      // =========================================================
-      // ANIMATION LOOP
-      // =========================================================
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
-
-      buildEnvironment(gameState.sceneId);
+    ];
+
+    const ACHIEVEMENTS = [
+      { id: 'first_hug', name: 'Abraço Apertado', desc: 'Abracem-se durante a aventura' },
+      { id: 'collector', name: 'Caçadores de Memórias', desc: 'Colete 3 ou mais itens' },
+      { id: 'photo_star', name: 'Casal Fotogênico', desc: 'Tire uma foto juntos' },
+      { id: 'ending_reached', name: 'Nosso Final Feliz', desc: 'Complete o Capítulo 4' }
+    ];
+
+    const SAVE_KEY = 'nosso_universo_kauany_kauan_v1';
+
+    const state = {
+      chapterIdx: 0,
+      sceneId: 'garden',
+      points: 0,
+      items: [],
+      achievements: [],
+      ending: null,
+      sweetCount: 0,
+      musicOn: true,
+      sfxOn: true,
+      couplePos: { x: 0, z: 0 },
+      holdingHands: false,
+      kauany: { cloth: 0, color: 0, hair: 0, acc: 1, shoe: 0 },
+      kauan: { cloth: 0, color: 2, hair: 0, acc: 1, shoe: 0 }
+    };
+
+    function saveGame() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        document.getElementById('save-status').textContent = 'Progresso salvo no navegador';
+      } catch (_) {}
+    }
+
+    function loadGame() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        Object.assign(state, parsed);
+      } catch (_) {}
+    }
+
+    window.resetSave = () => {
+      localStorage.removeItem(SAVE_KEY);
+      state.chapterIdx = 0; state.sceneId = 'garden'; state.points = 0;
+      state.items = []; state.achievements = []; state.ending = null; state.sweetCount = 0;
+      state.couplePos = { x: 0, z: 0 }; state.holdingHands = false;
+      applyScene(state.sceneId);
       rebuildCharacters();
-      refreshMenuButtons();
       updateHUD();
+      toast('Progresso reiniciado!');
+    };
 
-      let prevTime = performance.now();
-      function animate(now) {
-        requestAnimationFrame(animate);
-        const dt = Math.min(0.05, (now - prevTime) / 1000);
-        prevTime = now;
-        const t = now * 0.001;
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
 
-        if (actionTimer > 0) {
-          actionTimer = Math.max(0, actionTimer - dt);
-          if (actionTimer === 0 && gameState.coupleAction !== 'walk') {
-            gameState.coupleAction = 'walk';
-            gameState.coupleStatusText = '💞 Kauany & Kauan caminham juntos';
-          }
-        }
+    function unlockAch(id, title) {
+      if (!state.achievements.includes(id)) {
+        state.achievements.push(id);
+        toast(`🏆 Conquista: ${title}!`);
+        saveGame();
+      }
+    }
 
-        // Keyboard movement
-        let mx = padDir.x;
-        let mz = padDir.z;
-        if (keysDown.has('w') || keysDown.has('arrowup')) mz -= 1;
-        if (keysDown.has('s') || keysDown.has('arrowdown')) mz += 1;
-        if (keysDown.has('a') || keysDown.has('arrowleft')) mx -= 1;
-        if (keysDown.has('d') || keysDown.has('arrowright')) mx += 1;
+    // --- ÁUDIO ROMÂNTICO (WEB AUDIO API) ---
+    let actx = null;
+    function initAudio() {
+      if (!actx && (window.AudioContext || window.webkitAudioContext)) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+    }
+    function sfx(freq = 587.33, dur = 0.14, type = 'sine', vol = 0.05) {
+      if (!state.sfxOn) return;
+      initAudio();
+      if (!actx) return;
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, actx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+      o.connect(g); g.connect(actx.destination);
+      o.start(); o.stop(actx.currentTime + dur);
+    }
 
-        const isMoving = Math.abs(mx) > 0.01 || Math.abs(mz) > 0.01;
-        if (isMoving && gameState.hasStarted) {
-          const len = Math.hypot(mx, mz) || 1;
-          const speed = 3.4 * dt;
-          gameState.playerPos.x = Math.max(-7.5, Math.min(7.5, gameState.playerPos.x + (mx / len) * speed));
-          gameState.playerPos.z = Math.max(-7.5, Math.min(7.5, gameState.playerPos.z + (mz / len) * speed));
-        }
+    const romanticNotes = [523.25, 659.25, 783.99, 659.25, 587.33, 493.88, 523.25, 392.0];
+    let mStep = 0;
+    setInterval(() => {
+      if (!state.musicOn) return;
+      sfx(romanticNotes[mStep++ % romanticNotes.length], 0.28, 'sine', 0.018);
+    }, 520);
 
-        // Couple positioning & smooth animations
-        const cx = gameState.playerPos.x;
-        const cz = gameState.playerPos.z;
-        const act = gameState.coupleAction;
+    // --- THREE.JS CENÁRIOS E PERSONAGENS 3D ---
+    const wrap = document.getElementById('scene-wrap');
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 150);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    wrap.appendChild(renderer.domElement);
 
-        let sep = act === 'hug' ? 0.34 : (act === 'hold_hands' ? 0.52 : 0.88);
-        let bounce = 0;
-        let spin = 0;
-        let sitOffsetY = 0;
+    const hemi = new THREE.HemisphereLight(0xffd6ec, 0x261742, 1.0);
+    const dirLight = new THREE.DirectionalLight(0xfff0f8, 1.15);
+    dirLight.position.set(8, 14, 10);
+    dirLight.castShadow = true;
+    scene.add(hemi, dirLight);
 
-        if (act === 'dance') {
-          sep = 0.68;
-          bounce = Math.abs(Math.sin(t * 6.5)) * 0.14;
-          spin = Math.sin(t * 2.5) * 0.55;
-        } else if (act === 'stargaze') {
-          sep = 0.72;
-          sitOffsetY = -0.22;
-        } else if (act === 'hug') {
-          bounce = Math.abs(Math.sin(t * 3.5)) * 0.06;
-        }
+    const envGroup = new THREE.Group();
+    const coupleGroup = new THREE.Group();
+    const heartBursts = [];
+    scene.add(envGroup, coupleGroup);
 
-        const walkPhase = isMoving ? t * 9.0 : t * 2.2;
-        const swing = isMoving ? Math.sin(walkPhase) * 0.45 : Math.sin(walkPhase) * 0.06;
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x2b4c3f, roughness: 0.75 });
+    const groundMesh = new THREE.Mesh(new THREE.CircleGeometry(28, 40), groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
 
-        // Kauany (left) & Kauan (right)
-        kauanyMesh.position.set(cx - sep, sitOffsetY + bounce, cz);
-        kauanMesh.position.set(cx + sep, sitOffsetY + bounce, cz);
+    function applyScene(id) {
+      state.sceneId = id;
+      const sc = SCENES.find(s => s.id === id) || SCENES[0];
+      scene.background = new THREE.Color(sc.bg);
+      scene.fog = new THREE.FogExp2(sc.bg, 0.022);
+      groundMat.color.setHex(sc.ground);
+      dirLight.color.setHex(sc.light);
 
-        const baseYaw = isMoving ? Math.atan2(mx, mz) : 0;
-        kauanyMesh.rotation.y = baseYaw + spin + (act === 'hug' ? 0.25 : 0);
-        kauanMesh.rotation.y = baseYaw + spin - (act === 'hug' ? 0.25 : 0);
+      while (envGroup.children.length) envGroup.remove(envGroup.children[0]);
 
-        [kauanyMesh, kauanMesh].forEach((m, idx) => {
-          const d = m.userData;
-          const dirSign = idx === 0 ? 1 : -1;
-          d.leftLeg.rotation.x = swing * dirSign;
-          d.rightLeg.rotation.x = -swing * dirSign;
-          d.leftArmPivot.rotation.x = -swing * 0.6 * dirSign + (act === 'hold_hands' ? -0.35 : 0);
-          d.rightArmPivot.rotation.x = swing * 0.6 * dirSign + (act === 'hold_hands' ? -0.35 : 0);
-          d.headGroup.rotation.z = Math.sin(t * 2.4 + idx) * 0.04;
-        });
-
-        // Animate collectible surprise
-        if (surpriseMesh) {
-          surpriseMesh.rotation.y += dt * 1.6;
-          surpriseMesh.position.y = 0.85 + Math.sin(t * 3.2) * 0.14;
-        }
-
-        // Animate ambient particles
-        for (let i = 0; i < particlesData.length; i++) {
-          const p = particlesData[i];
-          p.mesh.position.y = p.baseY + Math.sin(t * p.speed + p.phase) * 0.45;
-          p.mesh.rotation.y += dt * 0.9;
-        }
-
-        // Animate burst particles
-        for (let i = bursts.length - 1; i >= 0; i--) {
-          const b = bursts[i];
-          b.life -= dt;
-          if (b.life <= 0) {
-            burstGroup.remove(b.mesh);
-            bursts.splice(i, 1);
-          } else {
-            b.vy -= 4.2 * dt;
-            b.mesh.position.x += b.vx * dt;
-            b.mesh.position.y += b.vy * dt;
-            b.mesh.position.z += b.vz * dt;
-            b.mesh.scale.setScalar(Math.max(0.05, b.life));
-          }
-        }
-
-        // Smooth camera tracking
-        const horizDist = Math.cos(camState.pitch) * camState.distance;
-        const vertY = Math.max(2.0, Math.sin(camState.pitch) * camState.distance);
-        const targetCamX = cx + Math.sin(camState.yaw) * horizDist;
-        const targetCamZ = cz + Math.cos(camState.yaw) * horizDist;
-
-        camera.position.lerp(new THREE.Vector3(targetCamX, vertY, targetCamZ), 0.12);
-        camera.lookAt(cx, 1.05, cz);
-
-        renderer.render(scene, camera);
+      // Estrelas / partículas discretas
+      const starGeo = new THREE.SphereGeometry(0.08, 6, 6);
+      const starMat = new THREE.MeshBasicMaterial({ color: sc.accent });
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * Math.PI * 2;
+        const rad = 5 + (i % 5) * 2.2;
+        const m = new THREE.Mesh(starGeo, starMat);
+        m.position.set(Math.cos(a) * rad, 1.2 + (i % 4) * 1.4, Math.sin(a) * rad);
+        envGroup.add(m);
       }
 
-      requestAnimationFrame(animate);
-    })();
+      // Elementos temáticos por cenário
+      const propMat = new THREE.MeshStandardMaterial({ color: sc.accent, roughness: 0.45 });
+      if (id === 'castle') {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 5.5, 12), new THREE.MeshStandardMaterial({ color: 0xf4e8ff }));
+        tower.position.set(-5, 2.75, -5);
+        envGroup.add(tower);
+      } else if (id === 'park') {
+        const wheel = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.1, 8, 24), propMat);
+        wheel.position.set(5, 3.2, -5);
+        envGroup.add(wheel);
+      } else if (id === 'beach') {
+        const sea = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), new THREE.MeshStandardMaterial({ color: 0x3a86ff, roughness: 0.2 }));
+        sea.rotation.x = -Math.PI / 2;
+        sea.position.set(0, -0.05, -14);
+        envGroup.add(sea);
+      } else {
+        const treeMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.8 });
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x6f4518 }));
+          trunk.position.set(Math.cos(ang) * 6.5, 0.6, Math.sin(ang) * 6.5);
+          const crown = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.1, 8), treeMat);
+          crown.position.set(Math.cos(ang) * 6.5, 2.1, Math.sin(ang) * 6.5);
+          envGroup.add(trunk, crown);
+        }
+      }
+      updateHUD();
+    }
+
+    let kauanyMesh = null;
+    let kauanMesh = null;
+
+    function buildPerson3D({ skinHex, hairHex, cfg, isFemale }) {
+      const g = new THREE.Group();
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.55 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.65 });
+      const clothHex = COLORS_OPT[cfg.color]?.hex || 0xff70a6;
+      const clothMat = new THREE.MeshStandardMaterial({ color: clothHex, roughness: 0.45 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0x2b2238, roughness: 0.6 });
+
+      // Pernas e sapatos
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.65, 10), skinMat);
+      legL.position.set(-0.14, 0.35, 0);
+      const legR = legL.clone(); legR.position.x = 0.14;
+      const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.26), shoeMat);
+      shoeL.position.set(-0.14, 0.06, 0.04);
+      const shoeR = shoeL.clone(); shoeR.position.x = 0.14;
+
+      // Tronco / Roupa
+      const torsoGeo = cfg.cloth === 0 && isFemale
+        ? new THREE.ConeGeometry(0.36, 0.88, 12)
+        : new THREE.CylinderGeometry(0.24, 0.27, 0.85, 12);
+      const torso = new THREE.Mesh(torsoGeo, clothMat);
+      torso.position.y = 1.05;
+      torso.castShadow = true;
+
+      // Cabeça e cabelo liso escuro
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 14), skinMat);
+      head.position.y = 1.72;
+      head.castShadow = true;
+
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.285, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), hairMat);
+      hairCap.position.set(0, 1.75, -0.02);
+
+      const hairLen = isFemale ? 0.62 : 0.34;
+      const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, hairLen, 0.2), hairMat);
+      hairBack.position.set(0, 1.72 - hairLen * 0.42, -0.14);
+
+      // Braços
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.62, 8), skinMat);
+      armL.position.set(-0.34, 1.12, 0);
+      const armR = armL.clone(); armR.position.x = 0.34;
+
+      g.add(legL, legR, shoeL, shoeR, torso, head, hairCap, hairBack, armL, armR);
+      g.userData = { armL, armR, head };
+
+      if (cfg.acc === 1) {
+        const pendant = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffd166 }));
+        pendant.position.set(0, 1.38, 0.24);
+        g.add(pendant);
+      } else if (cfg.acc === 2) {
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), new THREE.MeshStandardMaterial({ color: 0x72efdd }));
+        star.position.set(0.29, 1.7, 0.04);
+        g.add(star);
+      }
+
+      return g;
+    }
+
+    function rebuildCharacters() {
+      while (coupleGroup.children.length) coupleGroup.remove(coupleGroup.children[0]);
+      // Kauany: pele parda (#9c6644), cabelo liso escuro (#1b141a)
+      kauanyMesh = buildPerson3D({ skinHex: 0x9c6644, hairHex: 0x1b141a, cfg: state.kauany, isFemale: true });
+      // Kauan: pele branca (#f3d2be), cabelo liso escuro (#18151c)
+      kauanMesh = buildPerson3D({ skinHex: 0xf3d2be, hairHex: 0x18151c, cfg: state.kauan, isFemale: false });
+
+      coupleGroup.add(kauanyMesh, kauanMesh);
+      positionCouple();
+    }
+
+    function positionCouple() {
+      const gap = state.holdingHands ? 0.52 : 1.05;
+      if (kauanyMesh) kauanyMesh.position.set(state.couplePos.x - gap * 0.5, 0, state.couplePos.z);
+      if (kauanMesh) kauanMesh.position.set(state.couplePos.x + gap * 0.5, 0, state.couplePos.z);
+    }
+
+    function spawnHearts() {
+      const hGeo = new THREE.SphereGeometry(0.09, 8, 8);
+      const hMat = new THREE.MeshBasicMaterial({ color: 0xff70a6 });
+      for (let i = 0; i < 10; i++) {
+        const m = new THREE.Mesh(hGeo, hMat);
+        m.position.set(state.couplePos.x + (Math.random() - 0.5) * 1.4, 1.4 + Math.random() * 0.6, state.couplePos.z + (Math.random() - 0.5) * 1.4);
+        scene.add(m);
+        heartBursts.push({ mesh: m, vy: 1.1 + Math.random() * 0.8, life: 1.0 });
+      }
+    }
+
+    // --- INTERAÇÕES DO CASAL ---
+    let animMode = 'idle';
+    let animTimer = 0;
+
+    window.doAction = (act) => {
+      sfx(659.25, 0.12, 'triangle', 0.06);
+      animMode = act;
+      animTimer = 1.6;
+      spawnHearts();
+
+      if (act === 'walk') {
+        state.couplePos.z -= 0.45;
+        state.points += 5;
+        toast('🚶 Kauany e Kauan caminham juntos!');
+      } else if (act === 'hands') {
+        state.holdingHands = !state.holdingHands;
+        state.points += 5;
+        toast(state.holdingHands ? '🤝 De mãos dadas!' : 'Mãos soltas');
+      } else if (act === 'hug') {
+        state.holdingHands = true;
+        state.points += 10;
+        unlockAch('first_hug', 'Abraço Apertado');
+        toast('🤗 Um abraço bem carinhoso!');
+      } else if (act === 'gift') {
+        state.points += 12;
+        toast('🎁 Kauan e Kauany trocam um presente especial!');
+      } else if (act === 'talk') {
+        state.points += 5;
+        toast('💬 "Amo viver cada momento ao seu lado!"');
+      } else if (act === 'photo') {
+        state.points += 10;
+        unlockAch('photo_star', 'Casal Fotogênico');
+        toast('📸 Foto registrada em Nosso Universo!');
+      } else if (act === 'dance') {
+        state.points += 10;
+        toast('💃 Dançando sob as luzes do cenário!');
+      } else if (act === 'sky') {
+        state.points += 8;
+        toast('✨ Observando o céu juntos...');
+      }
+      positionCouple();
+      updateHUD();
+      saveGame();
+    };
+
+    // --- HISTÓRIA E ESCOLHAS ---
+    function renderStory() {
+      const ch = CHAPTERS[Math.min(state.chapterIdx, CHAPTERS.length - 1)];
+      document.getElementById('story-chapter-title').textContent = ch.title;
+      document.getElementById('story-mission').textContent = ch.mission;
+
+      if (state.ending) {
+        document.getElementById('story-text').textContent =
+          `💗 ${state.ending}! Pontos finais: ${state.points} • Itens coletados: ${state.items.length}/6.`;
+        const box = document.getElementById('story-choices');
+        box.innerHTML = '';
+        const b = document.createElement('button');
+        b.className = 'btn gold';
+        b.textContent = '✨ Recomeçar História';
+        b.onclick = () => {
+          state.chapterIdx = 0; state.ending = null; state.points = 0; state.items = [];
+          applyScene(CHAPTERS[0].scene);
+          renderStory(); updateHUD(); saveGame();
+        };
+        box.appendChild(b);
+        return;
+      }
+
+      document.getElementById('story-text').textContent = ch.text;
+      const box = document.getElementById('story-choices');
+      box.innerHTML = '';
+      ch.choices.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.textContent = c.label;
+        btn.onclick = () => {
+          sfx(783.99, 0.16, 'sine', 0.06);
+          spawnHearts();
+          state.points += c.pts;
+          if (c.item && !state.items.includes(c.item)) state.items.push(c.item);
+          if (c.tag === 'sweet') state.sweetCount += 1;
+          if (state.items.length >= 3) unlockAch('collector', 'Caçadores de Memórias');
+
+          if (c.ending) {
+            state.ending = c.ending;
+            unlockAch('ending_reached', 'Nosso Final Feliz');
+          } else if (typeof c.next === 'number') {
+            state.chapterIdx = c.next;
+            const nextCh = CHAPTERS[state.chapterIdx];
+            if (nextCh) applyScene(nextCh.scene);
+          }
+          renderStory();
+          updateHUD();
+          saveGame();
+        };
+        box.appendChild(btn);
+      });
+    }
+
+    function updateHUD() {
+      const sc = SCENES.find(s => s.id === state.sceneId) || SCENES[0];
+      document.getElementById('hud-scene').textContent = sc.name;
+      document.getElementById('hud-chap').textContent = String(state.chapterIdx + 1);
+      document.getElementById('hud-pts').textContent = String(state.points);
+      document.getElementById('hud-items').textContent = String(state.items.length);
+    }
+
+    // --- MENUS E PERSONALIZAÇÃO UI ---
+    window.openPanel = (id) => {
+      sfx(523.25, 0.07, 'sine', 0.04);
+      document.querySelectorAll('.overlay').forEach(o => o.classList.remove('active'));
+      const hud = document.getElementById('hud');
+      if (id) {
+        document.getElementById(id).classList.add('active');
+        hud.classList.remove('active');
+        if (id === 'scr-scenes') renderScenesGrid();
+        if (id === 'scr-album') renderAlbum();
+      } else {
+        hud.classList.add('active');
+        renderStory();
+        updateHUD();
+      }
+    };
+
+    function makeChipGroup(elId, labels, getVal, setVal) {
+      const el = document.getElementById(elId);
+      el.innerHTML = '';
+      labels.forEach((lbl, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip' + (getVal() === idx ? ' active' : '');
+        b.textContent = lbl;
+        b.onclick = () => {
+          setVal(idx);
+          rebuildCharacters();
+          saveGame();
+          makeChipGroup(elId, labels, getVal, setVal);
+        };
+        el.appendChild(b);
+      });
+    }
+
+    function initCustomPanel() {
+      const cNames = COLORS_OPT.map(x => x.label);
+      makeChipGroup('k-cloth', CLOTHS_K, () => state.kauany.cloth, v => state.kauany.cloth = v);
+      makeChipGroup('k-color', cNames, () => state.kauany.color, v => state.kauany.color = v);
+      makeChipGroup('k-hair', HAIRS, () => state.kauany.hair, v => state.kauany.hair = v);
+      makeChipGroup('k-acc', ACCS, () => state.kauany.acc, v => state.kauany.acc = v);
+      makeChipGroup('k-shoe', SHOES, () => state.kauany.shoe, v => state.kauany.shoe = v);
+
+      makeChipGroup('m-cloth', CLOTHS_M, () => state.kauan.cloth, v => state.kauan.cloth = v);
+      makeChipGroup('m-color', cNames, () => state.kauan.color, v => state.kauan.color = v);
+      makeChipGroup('m-hair', HAIRS, () => state.kauan.hair, v => state.kauan.hair = v);
+      makeChipGroup('m-acc', ACCS, () => state.kauan.acc, v => state.kauan.acc = v);
+      makeChipGroup('m-shoe', SHOES, () => state.kauan.shoe, v => state.kauan.shoe = v);
+    }
+
+    function renderScenesGrid() {
+      const box = document.getElementById('scenes-list');
+      box.innerHTML = '';
+      SCENES.forEach(sc => {
+        const b = document.createElement('button');
+        b.className = 'chip' + (state.sceneId === sc.id ? ' active' : '');
+        b.textContent = sc.name;
+        b.onclick = () => {
+          applyScene(sc.id);
+          saveGame();
+          renderScenesGrid();
+          toast(`Cenário: ${sc.name}`);
+        };
+        box.appendChild(b);
+      });
+    }
+
+    function renderAlbum() {
+      document.getElementById('alb-score').textContent = String(state.points);
+      document.getElementById('alb-ending').textContent = state.ending || 'Em andamento';
+      document.getElementById('alb-items').textContent = state.items.length ? state.items.join(', ') : 'Nenhum ainda';
+      const box = document.getElementById('alb-ach');
+      box.innerHTML = '';
+      ACHIEVEMENTS.forEach(a => {
+        const unlocked = state.achievements.includes(a.id);
+        const d = document.createElement('div');
+        d.className = 'box';
+        d.style.opacity = unlocked ? '1' : '0.55';
+        d.innerHTML = `<strong>${unlocked ? '✅' : '🔒'} ${a.name}</strong><p style="font-size:0.8rem;margin-top:4px;">${a.desc}</p>`;
+        box.appendChild(d);
+      });
+    }
+
+    document.getElementById('btn-start').onclick = () => {
+      initAudio();
+      state.chapterIdx = 0; state.ending = null;
+      applyScene(CHAPTERS[0].scene);
+      openPanel(null);
+    };
+    document.getElementById('btn-continue').onclick = () => {
+      initAudio();
+      applyScene(state.sceneId);
+      openPanel(null);
+    };
+    document.getElementById('tog-music').onclick = (e) => {
+      state.musicOn = !state.musicOn;
+      e.target.textContent = `🎶 Música Romântica: ${state.musicOn ? 'ON' : 'OFF'}`;
+      saveGame();
+    };
+    document.getElementById('tog-sfx').onclick = (e) => {
+      state.sfxOn = !state.sfxOn;
+      e.target.textContent = `🔔 Efeitos Sonoros: ${state.sfxOn ? 'ON' : 'OFF'}`;
+      saveGame();
+    };
+
+    // --- CÂMERA & TECLADO/TOQUE ---
+    let camYaw = 0.25, camPitch = 0.42, camDist = 6.2;
+    let dragging = false, lx = 0, ly = 0;
+    const keys = {};
+
+    function updateCamera() {
+      const tx = state.couplePos.x;
+      const tz = state.couplePos.z;
+      const y = Math.sin(camPitch) * camDist + 1.1;
+      const r = Math.cos(camPitch) * camDist;
+      camera.position.set(tx + Math.sin(camYaw) * r, y, tz + Math.cos(camYaw) * r);
+      camera.lookAt(tx, 1.05, tz);
+    }
+
+    renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    renderer.domElement.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      camYaw -= (e.clientX - lx) * 0.008;
+      camPitch = Math.max(0.12, Math.min(1.1, camPitch + (e.clientY - ly) * 0.006));
+      lx = e.clientX; ly = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+    renderer.domElement.addEventListener('wheel', e => {
+      camDist = Math.max(3.2, Math.min(12, camDist + e.deltaY * 0.004));
+    }, { passive: true });
+
+    window.addEventListener('keydown', e => {
+      keys[e.key.toLowerCase()] = true;
+      if (e.code === 'Space' && document.getElementById('hud').classList.contains('active')) {
+        e.preventDefault();
+        doAction('hug');
+      }
+    });
+    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    loadGame();
+    initCustomPanel();
+    applyScene(state.sceneId);
+    rebuildCharacters();
+
+    let prev = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+
+      if (document.getElementById('hud').classList.contains('active')) {
+        const spd = 2.4 * dt;
+        let moved = false;
+        if (keys['w'] || keys['arrowup']) { state.couplePos.z -= spd; moved = true; }
+        if (keys['s'] || keys['arrowdown']) { state.couplePos.z += spd; moved = true; }
+        if (keys['a'] || keys['arrowleft']) { state.couplePos.x -= spd; moved = true; }
+        if (keys['d'] || keys['arrowright']) { state.couplePos.x += spd; moved = true; }
+        if (moved) positionCouple();
+      }
+
+      if (animTimer > 0) {
+        animTimer -= dt;
+        const pulse = Math.sin(now * 0.012) * 0.12;
+        if (kauanyMesh) kauanyMesh.position.y = Math.abs(pulse);
+        if (kauanMesh) kauanMesh.position.y = Math.abs(pulse);
+        if (animMode === 'dance' && kauanyMesh && kauanMesh) {
+          kauanyMesh.rotation.y += dt * 4;
+          kauanMesh.rotation.y -= dt * 4;
+        }
+      } else {
+        if (kauanyMesh) { kauanyMesh.position.y = 0; kauanyMesh.rotation.y = 0; }
+        if (kauanMesh) { kauanMesh.position.y = 0; kauanMesh.rotation.y = 0; }
+      }
+
+      for (let i = heartBursts.length - 1; i >= 0; i--) {
+        const hb = heartBursts[i];
+        hb.life -= dt;
+        hb.mesh.position.y += hb.vy * dt;
+        if (hb.life <= 0) {
+          scene.remove(hb.mesh);
+          heartBursts.splice(i, 1);
+        }
+      }
+
+      updateCamera();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
+"""
+
+components.html(HTML_APP, height=820, scrolling=False)
