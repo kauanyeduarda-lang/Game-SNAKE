@@ -30,7 +30,7 @@ st.markdown(
 )
 st.markdown(
     "<p style='text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 0.8rem;'>"
-    "🖱️/📱 <b>Mouse ou Toque:</b> Guiar &nbsp;|&nbsp; "
+    "👆 <b>Toque/Clique:</b> Iniciar &amp; Guiar &nbsp;|&nbsp; "
     "⬅️⬆️➡️⬇️ <b>Setas:</b> Skin &nbsp;|&nbsp; "
     "<b>A:</b> Cor &nbsp;|&nbsp; "
     "<b>B:</b> Acessório</p>",
@@ -86,7 +86,29 @@ game_html = r"""<!DOCTYPE html>
         display: block;
         width: 100%;
         height: 100%;
-        cursor: crosshair;
+        cursor: pointer;
+    }
+    #start-banner {
+        position: absolute;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.45);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        color: #f8fafc;
+        pointer-events: none;
+        text-align: center;
+        padding: 20px;
+    }
+    .pulse-pill {
+        background: rgba(30, 41, 59, 0.92);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        padding: 12px 22px;
+        border-radius: 999px;
+        font-size: 17px;
+        font-weight: 700;
+        box-shadow: 0 8px 20px rgba(0,0,0,0.35);
     }
     #overlay {
         position: absolute;
@@ -156,6 +178,9 @@ game_html = r"""<!DOCTYPE html>
 
 <div id="canvas-container">
     <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div id="start-banner">
+        <div class="pulse-pill">👆 Toque ou clique na tela para iniciar</div>
+    </div>
     <div id="overlay">
         <h1>FIM DE JOGO</h1>
         <p>Placar final: <strong id="final-score">0</strong></p>
@@ -172,6 +197,7 @@ game_html = r"""<!DOCTYPE html>
 <script>
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const startBanner = document.getElementById('start-banner');
 const overlay = document.getElementById('overlay');
 const scoreEl = document.getElementById('score');
 const finalScoreEl = document.getElementById('final-score');
@@ -194,6 +220,7 @@ let skinIdx = 0;
 let colorIdx = 0;
 let accIdx = 0;
 
+let started = false;
 let score = 0;
 let gameOver = false;
 let speed = 2.0;
@@ -204,7 +231,7 @@ let spacing = 6;
 let head = { x: 300, y: 300, angle: 0 };
 let target = { x: 380, y: 300 };
 let path = [];
-let fruit = { x: 150, y: 150, emoji: '🍎', radius: 14 };
+let fruit = { x: 150, y: 150, emoji: '🍎', radius: 15 };
 
 function initPath() {
     path = [];
@@ -223,7 +250,15 @@ function spawnFruit() {
     };
 }
 
+function startGameIfNeeded() {
+    if (!started && !gameOver) {
+        started = true;
+        startBanner.style.display = 'none';
+    }
+}
+
 function resetGame() {
+    started = false;
     score = 0;
     gameOver = false;
     speed = 2.0;
@@ -232,235 +267,10 @@ function resetGame() {
     target = { x: 380, y: 300 };
     scoreEl.textContent = score;
     overlay.style.display = 'none';
+    startBanner.style.display = 'flex';
     initPath();
     spawnFruit();
 }
 
 function updateLabels() {
-    skinLabel.textContent = 'Skin: ' + skins[skinIdx];
-    accLabel.textContent = 'Acessório: ' + accessories[accIdx];
-}
-
-function cycleSkin(dir) {
-    skinIdx = (skinIdx + dir + skins.length) % skins.length;
-    updateLabels();
-}
-
-function cycleColor() {
-    colorIdx = (colorIdx + 1) % colors.length;
-}
-
-function cycleAccessory() {
-    accIdx = (accIdx + 1) % accessories.length;
-    updateLabels();
-}
-
-function updateTargetFromPointer(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    target.x = (clientX - rect.left) * scaleX;
-    target.y = (clientY - rect.top) * scaleY;
-}
-
-canvas.addEventListener('mousemove', (e) => {
-    updateTargetFromPointer(e.clientX, e.clientY);
-});
-
-canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length > 0) {
-        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
-    }
-}, { passive: true });
-
-canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length > 0) {
-        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
-    }
-}, { passive: true });
-
-window.addEventListener('keydown', (e) => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        e.preventDefault();
-        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') cycleSkin(1);
-        else cycleSkin(-1);
-    } else if (e.key.toLowerCase() === 'a') {
-        cycleColor();
-    } else if (e.key.toLowerCase() === 'b') {
-        cycleAccessory();
-    }
-});
-
-function update() {
-    if (gameOver) return;
-
-    const dx = target.x - head.x;
-    const dy = target.y - head.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > 4) {
-        const desiredAngle = Math.atan2(dy, dx);
-        let diff = desiredAngle - head.angle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        head.angle += diff * 0.14;
-    }
-
-    head.x += Math.cos(head.angle) * speed;
-    head.y += Math.sin(head.angle) * speed;
-
-    if (head.x < 0) head.x = canvas.width;
-    if (head.x > canvas.width) head.x = 0;
-    if (head.y < 0) head.y = canvas.height;
-    if (head.y > canvas.height) head.y = 0;
-
-    path.unshift({ x: head.x, y: head.y });
-
-    const maxPathLen = Math.floor(targetLength * spacing);
-    while (path.length > maxPathLen) {
-        path.pop();
-    }
-
-    if (Math.hypot(head.x - fruit.x, head.y - fruit.y) < segmentRadius + fruit.radius) {
-        score += 1;
-        targetLength += 4;
-        speed += 0.18;
-        scoreEl.textContent = score;
-        spawnFruit();
-    }
-
-    const skipSegments = 22;
-    for (let i = skipSegments; i < path.length; i += 2) {
-        const p = path[i];
-        if (Math.abs(p.x - head.x) > 50 || Math.abs(p.y - head.y) > 50) continue;
-        if (Math.hypot(head.x - p.x, head.y - p.y) < segmentRadius * 1.15) {
-            triggerGameOver();
-            break;
-        }
-    }
-}
-
-function triggerGameOver() {
-    gameOver = true;
-    finalScoreEl.textContent = score;
-    overlay.style.display = 'flex';
-}
-
-function drawGrid() {
-    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-    ctx.lineWidth = 1;
-    const step = 30;
-    for (let x = 0; x < canvas.width; x += step) {
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
-    }
-    for (let y = 0; y < canvas.height; y += step) {
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
-    }
-}
-
-function drawSnake() {
-    const palette = colors[colorIdx];
-    const skin = skins[skinIdx];
-    const acc = accessories[accIdx];
-
-    for (let i = path.length - 1; i >= 0; i -= spacing) {
-        const p = path[i];
-        const isHead = (i === 0);
-        const segIndex = Math.floor(i / spacing);
-
-        ctx.save();
-        ctx.translate(p.x, p.y);
-
-        if (isHead) {
-            ctx.fillStyle = palette.head;
-        } else if (skin === 'Listrada') {
-            ctx.fillStyle = (segIndex % 2 === 0) ? palette.body : palette.alt;
-        } else {
-            ctx.fillStyle = palette.body;
-        }
-
-        if (skin === 'Brilhante') {
-            ctx.shadowColor = palette.alt;
-            ctx.shadowBlur = 12;
-        }
-
-        const size = isHead ? segmentRadius + 2 : segmentRadius - (segIndex / targetLength) * 2.5;
-
-        if (skin === 'Quadrada') {
-            ctx.fillRect(-size, -size, size * 2, size * 2);
-        } else {
-            ctx.beginPath();
-            ctx.arc(0, 0, Math.max(4, size), 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        if (acc.includes('Roupinha') && segIndex >= 1 && segIndex <= 3) {
-            ctx.fillStyle = '#38bdf8';
-            ctx.fillRect(-size, -size * 0.6, size * 2, size * 1.2);
-            ctx.fillStyle = '#facc15';
-            ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
-        }
-
-        ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(head.x, head.y);
-    ctx.rotate(head.angle);
-
-    if (!acc.includes('Rostinho')) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(5, -5, 3.2, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(5, 5, 3.2, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath(); ctx.arc(6.2, -5, 1.6, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(6.2, 5, 1.6, 0, Math.PI * 2); ctx.fill();
-    } else {
-        ctx.fillStyle = '#020617';
-        ctx.fillRect(2, -9, 6, 7);
-        ctx.fillRect(2, 2, 6, 7);
-        ctx.fillRect(4, -2, 2, 4);
-    }
-
-    if (acc.includes('Laço')) {
-        ctx.fillStyle = '#f43f5e';
-        ctx.beginPath(); ctx.ellipse(-4, -10, 5, 3, -0.4, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(-4, 10, 5, 3, 0.4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fda4af';
-        ctx.beginPath(); ctx.arc(-4, -10, 2, 0, Math.PI * 2); ctx.fill();
-    } else if (acc.includes('Boné')) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath(); ctx.arc(-2, 0, segmentRadius + 1, Math.PI * 0.5, Math.PI * 1.5); ctx.fill();
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillRect(-10, -8, 12, 16);
-    }
-
-    ctx.restore();
-}
-
-function drawFruit() {
-    ctx.save();
-    ctx.font = '26px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(fruit.emoji, fruit.x, fruit.y);
-    ctx.restore();
-}
-
-function loop() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawGrid();
-    update();
-    drawFruit();
-    drawSnake();
-    requestAnimationFrame(loop);
-}
-
-updateLabels();
-resetGame();
-loop();
-</script>
-</body>
-</html>"""
-
-components.html(game_html, height=700, scrolling=False)
+    skinLabel.textContent = 'Skin: ' +
