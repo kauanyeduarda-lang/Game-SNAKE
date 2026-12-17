@@ -1,6 +1,5 @@
 import base64
 import io
-import math
 import os
 import random
 import time
@@ -18,7 +17,7 @@ st.set_page_config(page_title="Xadrez do Gato — Sahur, Amora e Romeu", page_ic
 BOARD_SIZE = 480
 CELL = BOARD_SIZE // 8
 HUD_H = 56
-STATE_KEY = "xadrez_gato_v2"
+STATE_KEY = "xadrez_gato_v3"
 
 SKINS_GATO = [
     {
@@ -91,10 +90,6 @@ PALETAS_TABULEIRO = {
 ESTILOS_PECAS = ["Clássico Xadrez", "Alto Contraste", "Pastel Real"]
 
 VALOR_PECA = {"P": 1, "N": 3, "B": 3, "R": 5, "Q": 9, "K": 100}
-SIMBOLO_PECA = {
-    ("w", "K"): "♔", ("w", "Q"): "♕", ("w", "R"): "♖", ("w", "B"): "♗", ("w", "N"): "♘", ("w", "P"): "♙",
-    ("b", "K"): "♚", ("b", "Q"): "♛", ("b", "R"): "♜", ("b", "B"): "♝", ("b", "N"): "♞", ("b", "P"): "♟",
-}
 
 
 def tabuleiro_inicial() -> list[list[tuple[str, str] | None]]:
@@ -110,14 +105,14 @@ def tabuleiro_inicial() -> list[list[tuple[str, str] | None]]:
 
 @dataclass
 class JogoXadrezState:
-    modo: str = "Bot Gato"  # Bot Gato | Outra pessoa | Sozinha
+    modo: str = "Bot Gato"
     tema_fundo: str = "1 - Universo"
     tema_tabuleiro: str = "Padrão do Tema"
     estilo_pecas: str = "Clássico Xadrez"
     skin_idx: int = 0
     acessorio_idx: int = 0
     musica_ativa: bool = True
-    turno: str = "w"  # w = brancas, b = pretas / bot gato
+    turno: str = "w"
     board: list[list[tuple[str, str] | None]] = field(default_factory=tabuleiro_inicial)
     selecionada: tuple[int, int] | None = None
     ultimo_lance: str = "Toque em uma peça e depois na casa de destino."
@@ -347,7 +342,7 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
             const parentWin = window.parent;
             const ativa = {str(musica_ativa).lower()};
 
-            if (!parentWin.__xadrezGatoAudioV2) {{
+            if (!parentWin.__xadrezGatoAudioV3) {{
                 const AudioCtx = parentWin.AudioContext || parentWin.webkitAudioContext;
                 if (AudioCtx) {{
                     const ctx = new AudioCtx();
@@ -357,7 +352,7 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
                     ];
                     let idx = 0;
                     const timer = setInterval(() => {{
-                        if (!parentWin.__xadrezGatoAudioV2 || !parentWin.__xadrezGatoAudioV2.ativa) return;
+                        if (!parentWin.__xadrezGatoAudioV3 || !parentWin.__xadrezGatoAudioV3.ativa) return;
                         if (ctx.state === 'suspended') {{
                             ctx.resume().catch(() => {{}});
                         }}
@@ -374,14 +369,14 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
                         osc.start();
                         osc.stop(ctx.currentTime + 0.17);
                     }}, 210);
-                    parentWin.__xadrezGatoAudioV2 = {{ ctx, timer, ativa }};
+                    parentWin.__xadrezGatoAudioV3 = {{ ctx, timer, ativa }};
                 }}
             }} else {{
-                parentWin.__xadrezGatoAudioV2.ativa = ativa;
+                parentWin.__xadrezGatoAudioV3.ativa = ativa;
             }}
 
-            if (!parentWin.__xadrezGatoKeyBoundV2) {{
-                parentWin.__xadrezGatoKeyBoundV2 = true;
+            if (!parentWin.__xadrezGatoKeyBoundV3) {{
+                parentWin.__xadrezGatoKeyBoundV3 = true;
                 parentWin.document.addEventListener('keydown', (e) => {{
                     const key = e.key.toLowerCase();
                     if (['a', 'b', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {{
@@ -415,7 +410,6 @@ def processar_eventos_query(estado: JogoXadrezState) -> None:
 
     raw_casa = st.query_params.get("casa")
     if raw_casa:
-        # Formato esperado: r_c_timestamp
         partes = str(raw_casa).split("_")
         if len(partes) >= 2 and partes[0].isdigit() and partes[1].isdigit():
             ao_tocar_casa(estado, int(partes[0]), int(partes[1]))
@@ -466,6 +460,82 @@ def desenhar_bot_gato(surf: pygame.Surface, estado: JogoXadrezState, x: int, y: 
         pygame.draw.line(surf, (45, 115, 235), (x + 5, y - 27), (x + 16, y - 27), 3)
 
 
+def desenhar_peca_xadrez(
+    surf: pygame.Surface,
+    cx: int,
+    cy: int,
+    cor_p: str,
+    tipo_p: str,
+    estilo_pecas: str,
+) -> None:
+    if estilo_pecas == "Alto Contraste":
+        fill = (255, 255, 255) if cor_p == "w" else (20, 20, 26)
+        borda = (10, 10, 14) if cor_p == "w" else (255, 255, 255)
+    elif estilo_pecas == "Pastel Real":
+        fill = (255, 242, 248) if cor_p == "w" else (118, 68, 142)
+        borda = (95, 50, 115) if cor_p == "w" else (255, 235, 245)
+    else:
+        fill = (252, 250, 242) if cor_p == "w" else (36, 36, 44)
+        borda = (24, 24, 30) if cor_p == "w" else (245, 242, 232)
+
+    # Base da peça
+    pygame.draw.rect(surf, fill, (cx - 16, cy + 12, 32, 7), border_radius=3)
+    pygame.draw.rect(surf, borda, (cx - 16, cy + 12, 32, 7), width=2, border_radius=3)
+
+    if tipo_p == "P":  # Peão
+        pygame.draw.polygon(surf, fill, [(cx - 10, cy + 12), (cx - 5, cy - 1), (cx + 5, cy - 1), (cx + 10, cy + 12)])
+        pygame.draw.polygon(surf, borda, [(cx - 10, cy + 12), (cx - 5, cy - 1), (cx + 5, cy - 1), (cx + 10, cy + 12)], 2)
+        pygame.draw.circle(surf, fill, (cx, cy - 7), 7)
+        pygame.draw.circle(surf, borda, (cx, cy - 7), 7, 2)
+
+    elif tipo_p == "R":  # Torre
+        pygame.draw.rect(surf, fill, (cx - 12, cy - 8, 24, 20), border_radius=2)
+        pygame.draw.rect(surf, borda, (cx - 12, cy - 8, 24, 20), width=2, border_radius=2)
+        for mx in (cx - 13, cx - 3, cx + 7):
+            pygame.draw.rect(surf, fill, (mx, cy - 15, 6, 7))
+            pygame.draw.rect(surf, borda, (mx, cy - 15, 6, 7), width=2)
+
+    elif tipo_p == "N":  # Cavalo
+        pts = [
+            (cx - 11, cy + 12),
+            (cx - 10, cy - 4),
+            (cx - 2, cy - 16),
+            (cx + 9, cy - 12),
+            (cx + 12, cy - 4),
+            (cx + 5, cy + 1),
+            (cx + 9, cy + 12),
+        ]
+        pygame.draw.polygon(surf, fill, pts)
+        pygame.draw.polygon(surf, borda, pts, 2)
+        pygame.draw.circle(surf, borda, (cx + 3, cy - 10), 2)
+
+    elif tipo_p == "B":  # Bispo
+        pygame.draw.polygon(surf, fill, [(cx - 11, cy + 12), (cx - 7, cy - 10), (cx, cy - 18), (cx + 7, cy - 10), (cx + 11, cy + 12)])
+        pygame.draw.polygon(surf, borda, [(cx - 11, cy + 12), (cx - 7, cy - 10), (cx, cy - 18), (cx + 7, cy - 10), (cx + 11, cy + 12)], 2)
+        pygame.draw.circle(surf, fill, (cx, cy - 20), 3)
+        pygame.draw.circle(surf, borda, (cx, cy - 20), 3, 2)
+
+    elif tipo_p == "Q":  # Rainha
+        pts = [
+            (cx - 13, cy + 12),
+            (cx - 15, cy - 12),
+            (cx - 7, cy - 4),
+            (cx, cy - 18),
+            (cx + 7, cy - 4),
+            (cx + 15, cy - 12),
+            (cx + 13, cy + 12),
+        ]
+        pygame.draw.polygon(surf, fill, pts)
+        pygame.draw.polygon(surf, borda, pts, 2)
+        pygame.draw.circle(surf, borda, (cx, cy - 20), 3)
+
+    elif tipo_p == "K":  # Rei
+        pygame.draw.polygon(surf, fill, [(cx - 12, cy + 12), (cx - 9, cy - 11), (cx + 9, cy - 11), (cx + 12, cy + 12)])
+        pygame.draw.polygon(surf, borda, [(cx - 12, cy + 12), (cx - 9, cy - 11), (cx + 9, cy - 11), (cx + 12, cy + 12)], 2)
+        pygame.draw.line(surf, borda, (cx, cy - 22), (cx, cy - 11), 3)
+        pygame.draw.line(surf, borda, (cx - 5, cy - 17), (cx + 5, cy - 17), 3)
+
+
 def desenhar_cenario_fundo(surf: pygame.Surface, tema_fundo: str, t: float) -> None:
     info = TEMAS_GERAIS.get(tema_fundo, TEMAS_GERAIS["1 - Universo"])
     surf.fill(info["bg"])
@@ -500,7 +570,6 @@ def renderizar_imagem_jogo(estado: JogoXadrezState) -> Image.Image:
     desenhar_cenario_fundo(surf, estado.tema_fundo, time.time())
 
     clara, escura, destaque = obter_cores_tabuleiro(estado)
-    fonte_peca = pygame.font.SysFont("dejavusans", 38)
     fonte_hud = pygame.font.SysFont(None, 22)
 
     pygame.draw.rect(surf, (18, 22, 34), (0, 0, BOARD_SIZE, HUD_H))
@@ -530,20 +599,7 @@ def renderizar_imagem_jogo(estado: JogoXadrezState) -> Image.Image:
             peca = estado.board[r][c]
             if peca is not None:
                 cor_p, tipo_p = peca
-                simbolo = SIMBOLO_PECA.get((cor_p, tipo_p), "?")
-                if estado.estilo_pecas == "Alto Contraste":
-                    cor_glyph = (255, 255, 255) if cor_p == "w" else (15, 15, 20)
-                elif estado.estilo_pecas == "Pastel Real":
-                    cor_glyph = (255, 245, 250) if cor_p == "w" else (105, 60, 130)
-                else:
-                    cor_glyph = (255, 252, 240) if cor_p == "w" else (28, 28, 36)
-
-                sombra_g = fonte_peca.render(simbolo, True, (0, 0, 0))
-                glyph = fonte_peca.render(simbolo, True, cor_glyph)
-                gx = x + (CELL - glyph.get_width()) // 2
-                gy = y + (CELL - glyph.get_height()) // 2
-                surf.blit(sombra_g, (gx + 2, gy + 2))
-                surf.blit(glyph, (gx, gy))
+                desenhar_peca_xadrez(surf, x + CELL // 2, y + CELL // 2, cor_p, tipo_p, estado.estilo_pecas)
 
     if estado.fim_de_jogo:
         overlay = pygame.Surface((BOARD_SIZE, total_h), pygame.SRCALPHA)
@@ -604,7 +660,6 @@ ponte_audio_e_teclado(estado.musica_ativa)
 
 st.title("♟️ Xadrez do Gato")
 
-# Escolha de modo, tema de fundo, tema de tabuleiro e estilo de peças (início imediato)
 c1, c2 = st.columns(2)
 with c1:
     novo_modo = st.selectbox(
@@ -649,7 +704,6 @@ with c4:
         estado.estilo_pecas = novo_estilo
         st.rerun()
 
-# Controles A (Sahur / Amora / Romeu), B (acessórios/estampas) e Música ON/OFF
 ca, cb, csom = st.columns(3)
 with ca:
     if st.button("🎨 [A] Skin Gato", use_container_width=True):
@@ -672,11 +726,9 @@ st.caption(
     f"Placar: **Brancas {estado.pts_w}** x **{estado.pts_b} Pretas** | {estado.ultimo_lance}"
 )
 
-# Tabuleiro interativo por toque/clique na casa
 img_jogo = renderizar_imagem_jogo(estado)
 renderizar_tabuleiro_tocavel(img_jogo)
 
-# Fim de jogo + Botão de Reiniciar
 if estado.fim_de_jogo:
     st.error(
         f"**Fim de jogo!** Vencedor: **{estado.vencedor}** — "
