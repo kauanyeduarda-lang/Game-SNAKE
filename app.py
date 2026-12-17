@@ -1,7 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
-# Configuração da página (layout amplo e título)
 st.set_page_config(
     page_title="Labirinto das Cobrinhas",
     page_icon="🐍",
@@ -9,9 +8,8 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Estilo CSS para limpar o visual do Streamlit
 st.markdown(
-    """
+    r"""
     <style>
         .block-container {
             padding-top: 1.5rem;
@@ -39,9 +37,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Jogo completo em HTML5 Canvas + JS embutido no Streamlit
-game_html = """
-<!DOCTYPE html>
+game_html = r"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -128,7 +124,6 @@ game_html = """
     #btn-restart:hover { background: #16a34a; transform: scale(1.05); }
     #btn-restart:active { transform: scale(0.95); }
 
-    /* Controles rápidos para mobile (já que celular não tem teclado físico) */
     #mobile-controls {
         width: 100%;
         max-width: 600px;
@@ -168,7 +163,6 @@ game_html = """
     </div>
 </div>
 
-<!-- Botões auxiliares para facilitar no celular -->
 <div id="mobile-controls">
     <button class="ctrl-btn" onclick="cycleSkin(1)">Skin (Setas)</button>
     <button class="ctrl-btn" onclick="cycleColor()">Cor (A)</button>
@@ -184,33 +178,31 @@ const finalScoreEl = document.getElementById('final-score');
 const skinLabel = document.getElementById('skin-label');
 const accLabel = document.getElementById('acc-label');
 
-// Opções de customização
 const skins = ['Clássica', 'Listrada', 'Quadrada', 'Brilhante'];
 const colors = [
-    { head: '#22c55e', body: '#16a34a', alt: '#4ade80' }, // Verde
-    { head: '#3b82f6', body: '#2563eb', alt: '#60a5fa' }, // Azul
-    { head: '#ec4899', body: '#db2777', alt: '#f472b6' }, // Rosa
-    { head: '#f59e0b', body: '#d97706', alt: '#fbbf24' }, // Laranja
-    { head: '#a855f7', body: '#9333ea', alt: '#c084fc' }, // Roxo
-    { head: '#ef4444', body: '#dc2626', alt: '#f87171' }  // Vermelho
+    { head: '#22c55e', body: '#16a34a', alt: '#4ade80' },
+    { head: '#3b82f6', body: '#2563eb', alt: '#60a5fa' },
+    { head: '#ec4899', body: '#db2777', alt: '#f472b6' },
+    { head: '#f59e0b', body: '#d97706', alt: '#fbbf24' },
+    { head: '#a855f7', body: '#9333ea', alt: '#c084fc' },
+    { head: '#ef4444', body: '#dc2626', alt: '#f87171' }
 ];
 const accessories = ['Nenhum', 'Laço 🎀', 'Boné 🧢', 'Roupinha 👕', 'Rostinho 😎'];
 const fruitsList = ['🍎', '🍌', '🍓', '🍇', '🍉', '🍒', '🍍', '🥝'];
 
-// Estado do jogo
 let skinIdx = 0;
 let colorIdx = 0;
 let accIdx = 0;
 
 let score = 0;
 let gameOver = false;
-let speed = 2.0;          // Velocidade inicial pequena
+let speed = 2.0;
 let segmentRadius = 11;
-let targetLength = 14;    // Tamanho inicial
-let spacing = 6;          // Distância entre pontos da trilha
+let targetLength = 14;
+let spacing = 6;
 
 let head = { x: 300, y: 300, angle: 0 };
-let target = { x: 380, y: 300 }; // Direção inicial para a direita
+let target = { x: 380, y: 300 };
 let path = [];
 let fruit = { x: 150, y: 150, emoji: '🍎', radius: 14 };
 
@@ -245,8 +237,8 @@ function resetGame() {
 }
 
 function updateLabels() {
-    skinLabel.textContent = `Skin: ${skins[skinIdx]}`;
-    accLabel.textContent = `Acessório: ${accessories[accIdx]}`;
+    skinLabel.textContent = 'Skin: ' + skins[skinIdx];
+    accLabel.textContent = 'Acessório: ' + accessories[accIdx];
 }
 
 function cycleSkin(dir) {
@@ -263,7 +255,6 @@ function cycleAccessory() {
     updateLabels();
 }
 
-// --- Controles de Mouse e Touch (Mobile) ---
 function updateTargetFromPointer(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
@@ -288,7 +279,6 @@ canvas.addEventListener('touchmove', (e) => {
     }
 }, { passive: true });
 
-// --- Controles de Teclado ---
 window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
@@ -301,18 +291,15 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
-// --- Loop de Atualização ---
 function update() {
     if (gameOver) return;
 
-    // Move em direção ao ponteiro do mouse/toque
     const dx = target.x - head.x;
     const dy = target.y - head.y;
     const dist = Math.hypot(dx, dy);
 
     if (dist > 4) {
         const desiredAngle = Math.atan2(dy, dx);
-        // Suavização da curva
         let diff = desiredAngle - head.angle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -322,35 +309,29 @@ function update() {
     head.x += Math.cos(head.angle) * speed;
     head.y += Math.sin(head.angle) * speed;
 
-    // Tela aberta sem obstáculos: ao sair de um lado, reaparece do outro
     if (head.x < 0) head.x = canvas.width;
     if (head.x > canvas.width) head.x = 0;
     if (head.y < 0) head.y = canvas.height;
     if (head.y > canvas.height) head.y = 0;
 
-    // Registra a nova posição na trilha
     path.unshift({ x: head.x, y: head.y });
 
-    // Limita o tamanho da trilha
     const maxPathLen = Math.floor(targetLength * spacing);
     while (path.length > maxPathLen) {
         path.pop();
     }
 
-    // Verifica se comeu a fruta
     if (Math.hypot(head.x - fruit.x, head.y - fruit.y) < segmentRadius + fruit.radius) {
         score += 1;
         targetLength += 4;
-        speed += 0.18; // Aumenta a velocidade a cada fruta
+        speed += 0.18;
         scoreEl.textContent = score;
         spawnFruit();
     }
 
-    // Verifica colisão com o próprio corpo (ignora os primeiros segmentos próximos à cabeça)
     const skipSegments = 22;
     for (let i = skipSegments; i < path.length; i += 2) {
         const p = path[i];
-        // Ignora saltos de borda (wrap-around)
         if (Math.abs(p.x - head.x) > 50 || Math.abs(p.y - head.y) > 50) continue;
         if (Math.hypot(head.x - p.x, head.y - p.y) < segmentRadius * 1.15) {
             triggerGameOver();
@@ -365,7 +346,6 @@ function triggerGameOver() {
     overlay.style.display = 'flex';
 }
 
-// --- Renderização ---
 function drawGrid() {
     ctx.strokeStyle = 'rgba(255,255,255,0.03)';
     ctx.lineWidth = 1;
@@ -383,7 +363,6 @@ function drawSnake() {
     const skin = skins[skinIdx];
     const acc = accessories[accIdx];
 
-    // Desenha o corpo da cauda até a cabeça
     for (let i = path.length - 1; i >= 0; i -= spacing) {
         const p = path[i];
         const isHead = (i === 0);
@@ -392,6 +371,96 @@ function drawSnake() {
         ctx.save();
         ctx.translate(p.x, p.y);
 
-        // Cor conforme skin
         if (isHead) {
-            ctx.fillStyle = palette
+            ctx.fillStyle = palette.head;
+        } else if (skin === 'Listrada') {
+            ctx.fillStyle = (segIndex % 2 === 0) ? palette.body : palette.alt;
+        } else {
+            ctx.fillStyle = palette.body;
+        }
+
+        if (skin === 'Brilhante') {
+            ctx.shadowColor = palette.alt;
+            ctx.shadowBlur = 12;
+        }
+
+        const size = isHead ? segmentRadius + 2 : segmentRadius - (segIndex / targetLength) * 2.5;
+
+        if (skin === 'Quadrada') {
+            ctx.fillRect(-size, -size, size * 2, size * 2);
+        } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.max(4, size), 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        if (acc.includes('Roupinha') && segIndex >= 1 && segIndex <= 3) {
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(-size, -size * 0.6, size * 2, size * 1.2);
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(head.x, head.y);
+    ctx.rotate(head.angle);
+
+    if (!acc.includes('Rostinho')) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(5, -5, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(5, 5, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(6.2, -5, 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(6.2, 5, 1.6, 0, Math.PI * 2); ctx.fill();
+    } else {
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(2, -9, 6, 7);
+        ctx.fillRect(2, 2, 6, 7);
+        ctx.fillRect(4, -2, 2, 4);
+    }
+
+    if (acc.includes('Laço')) {
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath(); ctx.ellipse(-4, -10, 5, 3, -0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-4, 10, 5, 3, 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fda4af';
+        ctx.beginPath(); ctx.arc(-4, -10, 2, 0, Math.PI * 2); ctx.fill();
+    } else if (acc.includes('Boné')) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(-2, 0, segmentRadius + 1, Math.PI * 0.5, Math.PI * 1.5); ctx.fill();
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(-10, -8, 12, 16);
+    }
+
+    ctx.restore();
+}
+
+function drawFruit() {
+    ctx.save();
+    ctx.font = '26px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fruit.emoji, fruit.x, fruit.y);
+    ctx.restore();
+}
+
+function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawGrid();
+    update();
+    drawFruit();
+    drawSnake();
+    requestAnimationFrame(loop);
+}
+
+updateLabels();
+resetGame();
+loop();
+</script>
+</body>
+</html>"""
+
+components.html(game_html, height=700, scrolling=False)
