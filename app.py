@@ -1,5 +1,33 @@
+"""
+Jogo Labirinto das Cobrinhas (Single-File Streamlit + pygame-ce)
+Inicia imediatamente ao abrir, pronto para deploy no GitHub / Streamlit.
+
+Entradas:
+- Início imediato ao carregar a tela (sem obstáculos)
+- Ponteiro do mouse ou toque (mobile/touch) para controlar o sentido da cobrinha
+- Setas direcionais (↑ ↓ ← →): mudar a skin da cobrinha
+- Tecla 'A': trocar a cor da cobrinha
+- Tecla 'B': adicionar/trocar acessórios (laço, boné, roupinha, rostinho)
+
+Processo e Saída:
+- Come frutas variadas (+1 ponto, aumenta tamanho e velocidade)
+- Colisão com o próprio corpo encerra o jogo e exibe "Fim de Jogo" + botão "Reiniciar"
+"""
+
+import os
+import json
 import streamlit as st
 import streamlit.components.v1 as components
+
+# Configura pygame-ce em modo headless para ambientes sem janela gráfica nativa
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
+try:
+    import pygame
+    PYGAME_AVAILABLE = True
+    pygame.init()
+except Exception:
+    PYGAME_AVAILABLE = False
 
 st.set_page_config(
     page_title="Labirinto das Cobrinhas",
@@ -9,228 +37,438 @@ st.set_page_config(
 )
 
 st.markdown(
-    "<style>"
-    ".block-container { padding-top: 1.5rem; padding-bottom: 1rem; max-width: 720px; }"
-    "#MainMenu, footer, header { visibility: hidden; }"
-    "</style>",
+    """
+    <style>
+        .block-container {
+            padding-top: 1.0rem;
+            padding-bottom: 1.0rem;
+            max-width: 780px;
+        }
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+        header {visibility: hidden;}
+        body { background-color: #0f172a; }
+    </style>
+    """,
     unsafe_allow_html=True,
 )
 
-st.markdown(
-    "<h2 style='text-align: center; margin-bottom: 0.2rem;'>🐍 Labirinto das Cobrinhas</h2>",
-    unsafe_allow_html=True,
-)
-st.markdown(
-    "<p style='text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 0.8rem;'>"
-    "👆 <b>Toque/Clique:</b> Iniciar &amp; Guiar &nbsp;|&nbsp; "
-    "⬅️⬆️➡️⬇️ <b>Setas:</b> Skin &nbsp;|&nbsp; "
-    "<b>A:</b> Cor &nbsp;|&nbsp; "
-    "<b>B:</b> Acessório</p>",
-    unsafe_allow_html=True,
-)
 
-html_lines = [
-    "<!DOCTYPE html>",
-    "<html lang='pt-BR'>",
-    "<head>",
-    "<meta charset='UTF-8'>",
-    "<style>",
-    "* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }",
-    "body { margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; background: transparent; font-family: sans-serif; }",
-    "#hud { width: 100%; max-width: 600px; display: flex; justify-content: space-between; align-items: center; background: #1e293b; color: #f8fafc; padding: 10px 16px; border-radius: 12px 12px 0 0; font-weight: 600; font-size: 14px; }",
-    ".badge { background: #334155; padding: 4px 10px; border-radius: 8px; font-size: 13px; }",
-    "#canvas-container { position: relative; width: 100%; max-width: 600px; aspect-ratio: 1 / 1; background: #0f172a; border-radius: 0 0 12px 12px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.3); touch-action: none; }",
-    "canvas { display: block; width: 100%; height: 100%; cursor: pointer; }",
-    "#start-banner { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; justify-content: center; align-items: center; color: #f8fafc; pointer-events: none; text-align: center; padding: 20px; }",
-    ".pulse-pill { background: rgba(30, 41, 59, 0.92); border: 1px solid rgba(148, 163, 184, 0.35); padding: 12px 22px; border-radius: 999px; font-size: 17px; font-weight: 700; }",
-    "#overlay { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.85); display: none; flex-direction: column; justify-content: center; align-items: center; color: white; text-align: center; padding: 20px; }",
-    "#overlay h1 { margin: 0 0 10px 0; font-size: 36px; color: #ef4444; }",
-    "#overlay p { margin: 0 0 24px 0; font-size: 20px; color: #e2e8f0; }",
-    "#btn-restart { background: #22c55e; color: #052e16; border: none; padding: 12px 28px; font-size: 18px; font-weight: bold; border-radius: 10px; cursor: pointer; }",
-    "#btn-restart:hover { background: #16a34a; }",
-    "#mobile-controls { width: 100%; max-width: 600px; display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }",
-    ".ctrl-btn { flex: 1; background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 8px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }",
-    ".ctrl-btn:hover { background: #334155; }",
-    "</style>",
-    "</head>",
-    "<body>",
-    "<div id='hud'>",
-    "  <div>🍎 Placar: <span id='score'>0</span></div>",
-    "  <div class='badge' id='skin-label'>Skin: Clássica</div>",
-    "  <div class='badge' id='acc-label'>Acessório: Nenhum</div>",
-    "</div>",
-    "<div id='canvas-container'>",
-    "  <canvas id='gameCanvas' width='600' height='600'></canvas>",
-    "  <div id='start-banner'><div class='pulse-pill'>👆 Toque ou clique na tela para iniciar</div></div>",
-    "  <div id='overlay'>",
-    "    <h1>FIM DE JOGO</h1>",
-    "    <p>Placar final: <strong id='final-score'>0</strong></p>",
-    "    <button id='btn-restart' onclick='resetGame()'>Reiniciar Jogo</button>",
-    "  </div>",
-    "</div>",
-    "<div id='mobile-controls'>",
-    "  <button class='ctrl-btn' onclick='cycleSkin(1)'>Skin (Setas)</button>",
-    "  <button class='ctrl-btn' onclick='cycleColor()'>Cor (A)</button>",
-    "  <button class='ctrl-btn' onclick='cycleAccessory()'>Acessório (B)</button>",
-    "</div>",
-    "<script>",
-    "const canvas = document.getElementById('gameCanvas');",
-    "const ctx = canvas.getContext('2d');",
-    "const startBanner = document.getElementById('start-banner');",
-    "const overlay = document.getElementById('overlay');",
-    "const scoreEl = document.getElementById('score');",
-    "const finalScoreEl = document.getElementById('final-score');",
-    "const skinLabel = document.getElementById('skin-label');",
-    "const accLabel = document.getElementById('acc-label');",
-    "const skins = ['Clássica', 'Listrada', 'Quadrada', 'Brilhante'];",
-    "const colors = [",
-    "  { head: '#22c55e', body: '#16a34a', alt: '#4ade80' },",
-    "  { head: '#3b82f6', body: '#2563eb', alt: '#60a5fa' },",
-    "  { head: '#ec4899', body: '#db2777', alt: '#f472b6' },",
-    "  { head: '#f59e0b', body: '#d97706', alt: '#fbbf24' },",
-    "  { head: '#a855f7', body: '#9333ea', alt: '#c084fc' },",
-    "  { head: '#ef4444', body: '#dc2626', alt: '#f87171' }",
-    "];",
-    "const accessories = ['Nenhum', 'Laço 🎀', 'Boné 🧢', 'Roupinha 👕', 'Rostinho 😎'];",
-    "const fruitsList = ['🍎', '🍌', '🍓', '🍇', '🍉', '🍒', '🍍', '🥝'];",
-    "let skinIdx = 0, colorIdx = 0, accIdx = 0;",
-    "let started = false, score = 0, gameOver = false;",
-    "let speed = 2.0, segmentRadius = 11, targetLength = 14, spacing = 6;",
-    "let head = { x: 300, y: 300, angle: 0 };",
-    "let target = { x: 380, y: 300 };",
-    "let path = [];",
-    "let fruit = { x: 150, y: 150, emoji: '🍎', radius: 15 };",
-    "function initPath() {",
-    "  path = [];",
-    "  for (let i = 0; i < targetLength * spacing; i++) path.push({ x: head.x - i * 0.5, y: head.y });",
-    "}",
-    "function spawnFruit() {",
-    "  const margin = 40;",
-    "  fruit = {",
-    "    x: margin + Math.random() * (canvas.width - margin * 2),",
-    "    y: margin + Math.random() * (canvas.height - margin * 2),",
-    "    emoji: fruitsList[Math.floor(Math.random() * fruitsList.length)],",
-    "    radius: 15",
-    "  };",
-    "}",
-    "function startGameIfNeeded() {",
-    "  if (!started && !gameOver) { started = true; startBanner.style.display = 'none'; }",
-    "}",
-    "function resetGame() {",
-    "  started = false; score = 0; gameOver = false; speed = 2.0; targetLength = 14;",
-    "  head = { x: 300, y: 300, angle: 0 }; target = { x: 380, y: 300 };",
-    "  scoreEl.textContent = score;",
-    "  overlay.style.display = 'none'; startBanner.style.display = 'flex';",
-    "  initPath(); spawnFruit();",
-    "}",
-    "function updateLabels() {",
-    "  skinLabel.textContent = 'Skin: ' + skins[skinIdx];",
-    "  accLabel.textContent = 'Acessório: ' + accessories[accIdx];",
-    "}",
-    "function cycleSkin(dir) { skinIdx = (skinIdx + dir + skins.length) % skins.length; updateLabels(); }",
-    "function cycleColor() { colorIdx = (colorIdx + 1) % colors.length; }",
-    "function cycleAccessory() { accIdx = (accIdx + 1) % accessories.length; updateLabels(); }",
-    "function updateTarget(cx, cy) {",
-    "  const r = canvas.getBoundingClientRect();",
-    "  target.x = (cx - r.left) * (canvas.width / r.width);",
-    "  target.y = (cy - r.top) * (canvas.height / r.height);",
-    "}",
-    "canvas.addEventListener('mousedown', (e) => { updateTarget(e.clientX, e.clientY); startGameIfNeeded(); });",
-    "canvas.addEventListener('mousemove', (e) => { if (started) updateTarget(e.clientX, e.clientY); });",
-    "canvas.addEventListener('touchstart', (e) => { if (e.touches.length) { updateTarget(e.touches[0].clientX, e.touches[0].clientY); startGameIfNeeded(); } }, { passive: true });",
-    "canvas.addEventListener('touchmove', (e) => { if (e.touches.length) updateTarget(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });",
-    "window.addEventListener('keydown', (e) => {",
-    "  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {",
-    "    e.preventDefault();",
-    "    cycleSkin((e.key === 'ArrowRight' || e.key === 'ArrowUp') ? 1 : -1);",
-    "  } else if (e.key.toLowerCase() === 'a') cycleColor();",
-    "  else if (e.key.toLowerCase() === 'b') cycleAccessory();",
-    "});",
-    "function update() {",
-    "  if (!started || gameOver) return;",
-    "  const dx = target.x - head.x, dy = target.y - head.y;",
-    "  if (Math.hypot(dx, dy) > 4) {",
-    "    let diff = Math.atan2(dy, dx) - head.angle;",
-    "    while (diff > Math.PI) diff -= Math.PI * 2;",
-    "    while (diff < -Math.PI) diff += Math.PI * 2;",
-    "    head.angle += diff * 0.14;",
-    "  }",
-    "  head.x += Math.cos(head.angle) * speed;",
-    "  head.y += Math.sin(head.angle) * speed;",
-    "  if (head.x < 0) head.x = canvas.width; else if (head.x > canvas.width) head.x = 0;",
-    "  if (head.y < 0) head.y = canvas.height; else if (head.y > canvas.height) head.y = 0;",
-    "  path.unshift({ x: head.x, y: head.y });",
-    "  while (path.length > Math.floor(targetLength * spacing)) path.pop();",
-    "  if (Math.hypot(head.x - fruit.x, head.y - fruit.y) < segmentRadius + fruit.radius) {",
-    "    score += 1; targetLength += 4; speed += 0.18;",
-    "    scoreEl.textContent = score; spawnFruit();",
-    "  }",
-    "  for (let i = 22; i < path.length; i += 2) {",
-    "    const p = path[i];",
-    "    if (Math.abs(p.x - head.x) > 50 || Math.abs(p.y - head.y) > 50) continue;",
-    "    if (Math.hypot(head.x - p.x, head.y - p.y) < segmentRadius * 1.15) {",
-    "      gameOver = true; finalScoreEl.textContent = score; overlay.style.display = 'flex'; break;",
-    "    }",
-    "  }",
-    "}",
-    "function drawGrid() {",
-    "  ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.lineWidth = 1;",
-    "  for (let x = 0; x < canvas.width; x += 30) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }",
-    "  for (let y = 0; y < canvas.height; y += 30) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }",
-    "}",
-    "function drawSnake() {",
-    "  const palette = colors[colorIdx], skin = skins[skinIdx], acc = accessories[accIdx];",
-    "  for (let i = path.length - 1; i >= 0; i -= spacing) {",
-    "    const p = path[i], isHead = (i === 0), segIndex = Math.floor(i / spacing);",
-    "    ctx.save(); ctx.translate(p.x, p.y);",
-    "    ctx.fillStyle = isHead ? palette.head : (skin === 'Listrada' && segIndex % 2 !== 0 ? palette.alt : palette.body);",
-    "    if (skin === 'Brilhante') { ctx.shadowColor = palette.alt; ctx.shadowBlur = 12; }",
-    "    const size = isHead ? segmentRadius + 2 : segmentRadius - (segIndex / targetLength) * 2.5;",
-    "    if (skin === 'Quadrada') ctx.fillRect(-size, -size, size * 2, size * 2);",
-    "    else { ctx.beginPath(); ctx.arc(0, 0, Math.max(4, size), 0, Math.PI * 2); ctx.fill(); }",
-    "    if (acc.includes('Roupinha') && segIndex >= 1 && segIndex <= 3) {",
-    "      ctx.fillStyle = '#38bdf8'; ctx.fillRect(-size, -size * 0.6, size * 2, size * 1.2);",
-    "      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();",
-    "    }",
-    "    ctx.restore();",
-    "  }",
-    "  ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(head.angle);",
-    "  if (!acc.includes('Rostinho')) {",
-    "    ctx.fillStyle = '#fff';",
-    "    ctx.beginPath(); ctx.arc(5, -5, 3.2, 0, Math.PI * 2); ctx.fill();",
-    "    ctx.beginPath(); ctx.arc(5, 5, 3.2, 0, Math.PI * 2); ctx.fill();",
-    "    ctx.fillStyle = '#0f172a';",
-    "    ctx.beginPath(); ctx.arc(6.2, -5, 1.6, 0, Math.PI * 2); ctx.fill();",
-    "    ctx.beginPath(); ctx.arc(6.2, 5, 1.6, 0, Math.PI * 2); ctx.fill();",
-    "  } else {",
-    "    ctx.fillStyle = '#020617';",
-    "    ctx.fillRect(2, -9, 6, 7); ctx.fillRect(2, 2, 6, 7); ctx.fillRect(4, -2, 2, 4);",
-    "  }",
-    "  if (acc.includes('Laço')) {",
-    "    ctx.fillStyle = '#f43f5e';",
-    "    ctx.beginPath(); ctx.ellipse(-4, -10, 5, 3, -0.4, 0, Math.PI * 2); ctx.fill();",
-    "    ctx.beginPath(); ctx.ellipse(-4, 10, 5, 3, 0.4, 0, Math.PI * 2); ctx.fill();",
-    "  } else if (acc.includes('Boné')) {",
-    "    ctx.fillStyle = '#ef4444';",
-    "    ctx.beginPath(); ctx.arc(-2, 0, segmentRadius + 1, Math.PI * 0.5, Math.PI * 1.5); ctx.fill();",
-    "    ctx.fillStyle = '#b91c1c'; ctx.fillRect(-10, -8, 12, 16);",
-    "  }",
-    "  ctx.restore();",
-    "}",
-    "function drawFruit() {",
-    "  ctx.save(); ctx.font = '26px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';",
-    "  ctx.fillText(fruit.emoji, fruit.x, fruit.y); ctx.restore();",
-    "}",
-    "function loop() {",
-    "  ctx.clearRect(0, 0, canvas.width, canvas.height);",
-    "  drawGrid(); update(); drawFruit(); drawSnake();",
-    "  requestAnimationFrame(loop);",
-    "}",
-    "updateLabels(); resetGame(); loop();",
-    "</script>",
-    "</body>",
-    "</html>",
-]
+def gerar_config_jogo() -> dict:
+    """Usa pygame-ce no backend para gerar e validar cores RGB/Hex do jogo."""
+    paletas_base = [
+        {"nome": "Esmeralda", "rgb": (16, 185, 129), "sec_rgb": (5, 150, 105)},
+        {"nome": "Cobalto", "rgb": (59, 130, 246), "sec_rgb": (29, 78, 216)},
+        {"nome": "Ametista", "rgb": (168, 85, 247), "sec_rgb": (126, 34, 206)},
+        {"nome": "Rubi", "rgb": (244, 63, 94), "sec_rgb": (190, 18, 60)},
+        {"nome": "Ouro Solar", "rgb": (245, 158, 11), "sec_rgb": (217, 119, 6)},
+        {"nome": "Turquesa", "rgb": (6, 182, 212), "sec_rgb": (14, 116, 144)},
+    ]
 
-game_html = "\n".join(html_lines)
-components.html(game_html, height=700, scrolling=False)
+    paletas = []
+    for p in paletas_base:
+        if PYGAME_AVAILABLE:
+            c1 = pygame.Color(*p["rgb"])
+            c2 = pygame.Color(*p["sec_rgb"])
+            hex1 = f"#{c1.r:02x}{c1.g:02x}{c1.b:02x}"
+            hex2 = f"#{c2.r:02x}{c2.g:02x}{c2.b:02x}"
+        else:
+            hex1 = "#{:02x}{:02x}{:02x}".format(*p["rgb"])
+            hex2 = "#{:02x}{:02x}{:02x}".format(*p["sec_rgb"])
+        paletas.append({"nome": p["nome"], "cor1": hex1, "cor2": hex2})
+
+    return {
+        "paletas": paletas,
+        "skins": ["Clássica", "Listrada", "Escamas", "Neon Glow"],
+        "acessorios": ["Nenhum", "Laço", "Roupinha", "Boné", "Rostinho"],
+        "frutas": [
+            {"nome": "Maçã", "emoji": "🍎"},
+            {"nome": "Banana", "emoji": "🍌"},
+            {"nome": "Morango", "emoji": "🍓"},
+            {"nome": "Uva", "emoji": "🍇"},
+            {"nome": "Laranja", "emoji": "🍊"},
+            {"nome": "Melancia", "emoji": "🍉"},
+            {"nome": "Cereja", "emoji": "🍒"},
+            {"nome": "Abacaxi", "emoji": "🍍"},
+        ],
+    }
+
+
+CONFIG_JSON = json.dumps(gerar_config_jogo(), ensure_ascii=False)
+
+HTML_GAME = f"""
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }}
+  body {{
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px;
+    overflow: hidden;
+  }}
+  .hud {{
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #1e293b;
+    padding: 10px 14px;
+    border-radius: 12px 12px 0 0;
+    border: 1px solid #334155;
+    border-bottom: none;
+    font-size: 13px;
+  }}
+  .hud-group {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }}
+  .badge {{
+    background: #0f172a;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    font-weight: 600;
+  }}
+  .badge span {{ color: #38bdf8; }}
+  .canvas-wrapper {{
+    position: relative;
+    width: 100%;
+    max-width: 680px;
+    aspect-ratio: 4 / 3;
+    background: #020617;
+    border: 2px solid #334155;
+    border-radius: 0 0 12px 12px;
+    overflow: hidden;
+    touch-action: none;
+  }}
+  canvas {{
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }}
+  .overlay {{
+    position: absolute;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.82);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    backdrop-filter: blur(3px);
+  }}
+  .hidden {{ display: none !important; }}
+  .overlay h1 {{
+    font-size: clamp(24px, 5vw, 36px);
+    margin-bottom: 10px;
+    color: #f43f5e;
+  }}
+  .overlay p {{
+    color: #e2e8f0;
+    margin-bottom: 18px;
+    font-size: clamp(15px, 3.5vw, 20px);
+    font-weight: 700;
+  }}
+  .btn {{
+    background: #10b981;
+    color: #022c22;
+    border: none;
+    padding: 12px 28px;
+    font-size: 16px;
+    font-weight: 800;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+    transition: transform 0.1s, background 0.15s;
+  }}
+  .btn:hover {{ background: #34d399; }}
+  .btn:active {{ transform: scale(0.96); }}
+  .mobile-controls {{
+    width: 100%;
+    max-width: 680px;
+    margin-top: 10px;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }}
+  .ctrl-btn {{
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  .ctrl-btn:active {{ background: #334155; }}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <div class="hud-group">
+    <div class="badge">Placar: <span id="scoreVal">0</span></div>
+    <div class="badge">Velocidade: <span id="speedVal">1.0x</span></div>
+  </div>
+  <div class="hud-group">
+    <div class="badge">Skin (↑↓←→): <span id="skinVal">Clássica</span></div>
+    <div class="badge">Cor (A): <span id="colorVal">Esmeralda</span></div>
+    <div class="badge">Acessório (B): <span id="accVal">Nenhum</span></div>
+  </div>
+</div>
+
+<div class="canvas-wrapper" id="wrapper">
+  <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+  <div id="gameOverOverlay" class="overlay hidden">
+    <h1>Fim de Jogo!</h1>
+    <p id="finalScoreText">Placar: 0</p>
+    <button class="btn" id="restartBtn">Reiniciar</button>
+  </div>
+</div>
+
+<div class="mobile-controls">
+  <button class="ctrl-btn" id="btnSkin">🎨 Skin (Setas)</button>
+  <button class="ctrl-btn" id="btnColor">🖌️ Cor (A)</button>
+  <button class="ctrl-btn" id="btnAcc">🎀 Acessório (B)</button>
+</div>
+
+<script>
+const CONFIG = {CONFIG_JSON};
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const scoreEl = document.getElementById("scoreVal");
+const speedEl = document.getElementById("speedVal");
+const skinEl = document.getElementById("skinVal");
+const colorEl = document.getElementById("colorVal");
+const accEl = document.getElementById("accVal");
+
+const gameOverOverlay = document.getElementById("gameOverOverlay");
+const finalScoreText = document.getElementById("finalScoreText");
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+let skinIndex = 0;
+let colorIndex = 0;
+let accIndex = 0;
+
+let isGameOver = false;
+let score = 0;
+const baseSpeed = 1.9; // Velocidade inicial pequena
+let speed = baseSpeed;
+let snake = [];
+let targetLength = 18;
+let angle = 0;
+let pointer = {{ x: WIDTH / 2 + 120, y: HEIGHT / 2 }};
+let fruit = null;
+const segmentSpacing = 6;
+const headRadius = 11;
+
+function updateHUD() {{
+  scoreEl.textContent = score;
+  speedEl.textContent = (speed / baseSpeed).toFixed(1) + "x";
+  skinEl.textContent = CONFIG.skins[skinIndex];
+  colorEl.textContent = CONFIG.paletas[colorIndex].nome;
+  accEl.textContent = CONFIG.acessorios[accIndex];
+}}
+
+function spawnFruit() {{
+  const margin = 42;
+  const fType = CONFIG.frutas[Math.floor(Math.random() * CONFIG.frutas.length)];
+  fruit = {{
+    x: margin + Math.random() * (WIDTH - margin * 2),
+    y: margin + Math.random() * (HEIGHT - margin * 2),
+    radius: 15,
+    tipo: fType
+  }};
+}}
+
+function resetAndStart() {{
+  isGameOver = false;
+  score = 0;
+  speed = baseSpeed;
+  targetLength = 18;
+  angle = 0;
+  const startX = WIDTH / 2;
+  const startY = HEIGHT / 2;
+  pointer = {{ x: startX + 120, y: startY }};
+  snake = [];
+  for (let i = 0; i < 55; i++) {{
+    snake.push({{ x: startX - i * 1.5, y: startY }});
+  }}
+  gameOverOverlay.classList.add("hidden");
+  spawnFruit();
+  updateHUD();
+}}
+
+function endGame() {{
+  isGameOver = true;
+  finalScoreText.textContent = "Placar: " + score + (score === 1 ? " ponto" : " pontos");
+  gameOverOverlay.classList.remove("hidden");
+}}
+
+function nextSkin(dir = 1) {{
+  skinIndex = (skinIndex + dir + CONFIG.skins.length) % CONFIG.skins.length;
+  updateHUD();
+}}
+function nextColor() {{
+  colorIndex = (colorIndex + 1) % CONFIG.paletas.length;
+  updateHUD();
+}}
+function nextAcc() {{
+  accIndex = (accIndex + 1) % CONFIG.acessorios.length;
+  updateHUD();
+}}
+
+window.addEventListener("keydown", (e) => {{
+  const key = e.key;
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {{
+    e.preventDefault();
+    if (key === "ArrowRight" || key === "ArrowUp") nextSkin(1);
+    else nextSkin(-1);
+  }} else if (key === "a" || key === "A") {{
+    nextColor();
+  }} else if (key === "b" || key === "B") {{
+    nextAcc();
+  }}
+}});
+
+function updatePointer(clientX, clientY) {{
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = (clientX - rect.left) * (WIDTH / rect.width);
+  pointer.y = (clientY - rect.top) * (HEIGHT / rect.height);
+}}
+
+canvas.addEventListener("mousemove", (e) => updatePointer(e.clientX, e.clientY));
+canvas.addEventListener("mousedown", (e) => updatePointer(e.clientX, e.clientY));
+canvas.addEventListener("touchstart", (e) => {{
+  e.preventDefault();
+  if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+}}, {{ passive: false }});
+canvas.addEventListener("touchmove", (e) => {{
+  e.preventDefault();
+  if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+}}, {{ passive: false }});
+
+document.getElementById("restartBtn").addEventListener("click", resetAndStart);
+document.getElementById("btnSkin").addEventListener("click", () => nextSkin(1));
+document.getElementById("btnColor").addEventListener("click", nextColor);
+document.getElementById("btnAcc").addEventListener("click", nextAcc);
+
+function update() {{
+  if (isGameOver) return;
+
+  const head = snake[0];
+  const dx = pointer.x - head.x;
+  const dy = pointer.y - head.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist > 4) {{
+    const targetAngle = Math.atan2(dy, dx);
+    let diff = targetAngle - angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    angle += diff * 0.16;
+  }}
+
+  let nx = head.x + Math.cos(angle) * speed;
+  let ny = head.y + Math.sin(angle) * speed;
+
+  // Tela aberta sem obstáculos: atravessa as bordas continuamente
+  if (nx < 0) nx = WIDTH;
+  else if (nx > WIDTH) nx = 0;
+  if (ny < 0) ny = HEIGHT;
+  else if (ny > HEIGHT) ny = 0;
+
+  snake.unshift({{ x: nx, y: ny }});
+
+  const maxPoints = Math.floor(targetLength * (segmentSpacing / Math.max(speed, 1.4)));
+  while (snake.length > maxPoints) {{
+    snake.pop();
+  }}
+
+  if (fruit) {{
+    const fDist = Math.hypot(nx - fruit.x, ny - fruit.y);
+    if (fDist < headRadius + fruit.radius + 4) {{
+      score += 1;
+      targetLength += 4;
+      speed = Math.min(baseSpeed + score * 0.2, 7.5);
+      updateHUD();
+      spawnFruit();
+    }}
+  }}
+
+  // Colisão com o próprio corpo
+  const skipPoints = Math.max(20, Math.floor(40 / Math.max(speed, 1)));
+  for (let i = skipPoints; i < snake.length; i++) {{
+    const seg = snake[i];
+    if (Math.hypot(nx - seg.x, ny - seg.y) < headRadius * 1.05) {{
+      endGame();
+      break;
+    }}
+  }}
+}}
+
+function drawBackground() {{
+  ctx.fillStyle = "#020617";
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  ctx.strokeStyle = "rgba(51, 65, 85, 0.22)";
+  ctx.lineWidth = 1;
+  const step = 40;
+  for (let x = 0; x <= WIDTH; x += step) {{
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, HEIGHT);
+    ctx.stroke();
+  }}
+  for (let y = 0; y <= HEIGHT; y += step) {{
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(WIDTH, y);
+    ctx.stroke();
+  }}
+}}
+
+function drawAccessory(headX, headY, ang) {{
+  const acc = CONFIG.acessorios[accIndex];
+  if (acc === "Nenhum") return;
+
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(ang);
+
+  if (acc === "Laço") {{
+    ctx.fillStyle = "#f472b6";
+    ctx.beginPath();
+    ctx.ellipse(-6, -12, 7, 4, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(-6, 12, 7, 4, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fdf2f8";
+    ctx.beginPath();
+    ctx.arc(-6, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }} else if (acc === "Boné") {{
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.ellipse(9, 0, 9, 8, 
