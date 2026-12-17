@@ -1,3 +1,5 @@
+import base64
+import io
 import math
 import os
 import random
@@ -11,16 +13,35 @@ import streamlit.components.v1 as components
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
-st.set_page_config(page_title="Xadrez do Gato — 4 Temas", page_icon="♟️", layout="centered")
+st.set_page_config(page_title="Xadrez do Gato — Sahur, Amora e Romeu", page_icon="♟️", layout="centered")
 
 BOARD_SIZE = 480
 CELL = BOARD_SIZE // 8
-STATE_KEY = "xadrez_gato_v1"
+HUD_H = 56
+STATE_KEY = "xadrez_gato_v2"
 
 SKINS_GATO = [
-    {"id": "laranja", "nome": "Gato Laranja", "corpo": (245, 145, 45), "sombra": (195, 95, 20), "orelha": (255, 178, 95)},
-    {"id": "calico", "nome": "Gata Preta e Laranja", "corpo": (248, 248, 250), "sombra": (32, 32, 38), "orelha": (240, 130, 38)},
-    {"id": "branco", "nome": "Gatinho Branco", "corpo": (250, 252, 255), "sombra": (198, 208, 222), "orelha": (255, 182, 198)},
+    {
+        "id": "sahur",
+        "nome": "Sahur (Gato Laranja)",
+        "corpo": (245, 145, 45),
+        "sombra": (195, 95, 20),
+        "orelha": (255, 178, 95),
+    },
+    {
+        "id": "amora",
+        "nome": "Amora (Gata Preta e Laranja)",
+        "corpo": (248, 248, 250),
+        "sombra": (32, 32, 38),
+        "orelha": (240, 130, 38),
+    },
+    {
+        "id": "romeu",
+        "nome": "Romeu (Gatinho Branco)",
+        "corpo": (250, 252, 255),
+        "sombra": (198, 208, 222),
+        "orelha": (255, 182, 198),
+    },
 ]
 
 ACESSORIOS_GATO = [
@@ -33,26 +54,26 @@ ACESSORIOS_GATO = [
     "rostinho_fofo",
 ]
 
-TEMAS_TABULEIRO = {
-    "Universo": {
+TEMAS_GERAIS = {
+    "1 - Universo": {
         "bg": (14, 18, 44),
         "clara": (195, 208, 255),
         "escura": (58, 66, 128),
         "destaque": (120, 220, 255),
     },
-    "Doceria": {
+    "2 - Doceria": {
         "bg": (255, 222, 236),
         "clara": (255, 246, 250),
         "escura": (235, 135, 175),
         "destaque": (255, 195, 65),
     },
-    "Fazenda": {
+    "3 - Fazenda": {
         "bg": (122, 196, 112),
         "clara": (244, 232, 196),
         "escura": (118, 168, 78),
         "destaque": (255, 215, 70),
     },
-    "Rick and Morty": {
+    "4 - Rick and Morty": {
         "bg": (18, 46, 42),
         "clara": (182, 245, 175),
         "escura": (38, 108, 78),
@@ -60,7 +81,14 @@ TEMAS_TABULEIRO = {
     },
 }
 
-ESTILOS_PECAS = ["Clássico", "Gatinhos & Amigos", "Pastel", "Portal"]
+PALETAS_TABULEIRO = {
+    "Padrão do Tema": None,
+    "Clássico Madeira": ((238, 214, 175), (150, 98, 56), (255, 225, 80)),
+    "Esmeralda": ((236, 245, 238), (62, 148, 96), (255, 235, 90)),
+    "Galáxia": ((205, 212, 255), (64, 52, 130), (110, 245, 255)),
+}
+
+ESTILOS_PECAS = ["Clássico Xadrez", "Alto Contraste", "Pastel Real"]
 
 VALOR_PECA = {"P": 1, "N": 3, "B": 3, "R": 5, "Q": 9, "K": 100}
 SIMBOLO_PECA = {
@@ -83,21 +111,20 @@ def tabuleiro_inicial() -> list[list[tuple[str, str] | None]]:
 @dataclass
 class JogoXadrezState:
     modo: str = "Bot Gato"  # Bot Gato | Outra pessoa | Sozinha
-    tema: str = "Universo"
-    estilo_pecas: str = "Clássico"
+    tema_fundo: str = "1 - Universo"
+    tema_tabuleiro: str = "Padrão do Tema"
+    estilo_pecas: str = "Clássico Xadrez"
     skin_idx: int = 0
     acessorio_idx: int = 0
     musica_ativa: bool = True
-    iniciado: bool = True
     turno: str = "w"  # w = brancas, b = pretas / bot gato
     board: list[list[tuple[str, str] | None]] = field(default_factory=tabuleiro_inicial)
     selecionada: tuple[int, int] | None = None
-    ultimo_lance: str = "Partida iniciada — vez das Brancas."
+    ultimo_lance: str = "Toque em uma peça e depois na casa de destino."
     vencedor: str | None = None
     fim_de_jogo: bool = False
     pts_w: int = 0
     pts_b: int = 0
-    msg_timer: float = field(default_factory=time.time)
 
 
 def obter_estado() -> JogoXadrezState:
@@ -110,12 +137,12 @@ def reiniciar_partida(manter_config: bool = True) -> None:
     atual = obter_estado()
     st.session_state[STATE_KEY] = JogoXadrezState(
         modo=atual.modo if manter_config else "Bot Gato",
-        tema=atual.tema if manter_config else "Universo",
-        estilo_pecas=atual.estilo_pecas if manter_config else "Clássico",
+        tema_fundo=atual.tema_fundo if manter_config else "1 - Universo",
+        tema_tabuleiro=atual.tema_tabuleiro if manter_config else "Padrão do Tema",
+        estilo_pecas=atual.estilo_pecas if manter_config else "Clássico Xadrez",
         skin_idx=atual.skin_idx if manter_config else 0,
         acessorio_idx=atual.acessorio_idx if manter_config else 0,
         musica_ativa=atual.musica_ativa if manter_config else True,
-        iniciado=True,
         turno="w",
         board=tabuleiro_inicial(),
         selecionada=None,
@@ -132,8 +159,8 @@ def dentro_tabuleiro(r: int, c: int) -> bool:
 
 
 def caminho_livre(board: list[list[tuple[str, str] | None]], r1: int, c1: int, r2: int, c2: int) -> bool:
-    dr = (r2 - r1)
-    dc = (c2 - c1)
+    dr = r2 - r1
+    dc = c2 - c1
     step_r = 0 if dr == 0 else (1 if dr > 0 else -1)
     step_c = 0 if dc == 0 else (1 if dc > 0 else -1)
     cr, cc = r1 + step_r, c1 + step_c
@@ -166,36 +193,26 @@ def movimento_valido(board: list[list[tuple[str, str] | None]], r1: int, c1: int
     if tipo == "P":
         direcao = -1 if cor == "w" else 1
         start_row = 6 if cor == "w" else 1
-        # Avanço simples
         if dc == 0 and dr == direcao and alvo is None:
             return True
-        # Avanço duplo inicial
         if dc == 0 and r1 == start_row and dr == 2 * direcao and alvo is None:
-            meio_r = r1 + direcao
-            if board[meio_r][c1] is None:
+            if board[r1 + direcao][c1] is None:
                 return True
-        # Captura diagonal
         if adc == 1 and dr == direcao and alvo is not None and alvo[0] != cor:
             return True
         return False
 
     if tipo == "R":
-        if dr == 0 or dc == 0:
-            return caminho_livre(board, r1, c1, r2, c2)
-        return False
+        return (dr == 0 or dc == 0) and caminho_livre(board, r1, c1, r2, c2)
 
     if tipo == "B":
-        if adr == adc:
-            return caminho_livre(board, r1, c1, r2, c2)
-        return False
+        return adr == adc and caminho_livre(board, r1, c1, r2, c2)
 
     if tipo == "N":
         return (adr == 2 and adc == 1) or (adr == 1 and adc == 2)
 
     if tipo == "Q":
-        if dr == 0 or dc == 0 or adr == adc:
-            return caminho_livre(board, r1, c1, r2, c2)
-        return False
+        return (dr == 0 or dc == 0 or adr == adc) and caminho_livre(board, r1, c1, r2, c2)
 
     if tipo == "K":
         return adr <= 1 and adc <= 1
@@ -224,14 +241,13 @@ def aplicar_lance(estado: JogoXadrezState, r1: int, c1: int, r2: int, c2: int) -
     capturada = estado.board[r2][c2]
 
     if capturada is not None:
-        cap_cor, cap_tipo = capturada
+        _, cap_tipo = capturada
         pts = VALOR_PECA.get(cap_tipo, 1)
         if cor == "w":
             estado.pts_w += pts
         else:
             estado.pts_b += pts
 
-    # Promoção automática de peão
     novo_tipo = tipo
     if tipo == "P" and ((cor == "w" and r2 == 0) or (cor == "b" and r2 == 7)):
         novo_tipo = "Q"
@@ -243,10 +259,10 @@ def aplicar_lance(estado: JogoXadrezState, r1: int, c1: int, r2: int, c2: int) -
     cols_letras = "abcdefgh"
     origem_txt = f"{cols_letras[c1]}{8 - r1}"
     destino_txt = f"{cols_letras[c2]}{8 - r2}"
-    quem = "Brancas" if cor == "w" else ("Bot Gato" if estado.modo == "Bot Gato" else "Pretas")
+    skin_nome = SKINS_GATO[estado.skin_idx % len(SKINS_GATO)]["nome"].split(" ")[0]
+    quem = "Brancas" if cor == "w" else (f"Bot {skin_nome}" if estado.modo == "Bot Gato" else "Pretas")
     estado.ultimo_lance = f"{quem}: {novo_tipo} {origem_txt} → {destino_txt}"
 
-    # Vitória se rei capturado ou adversário sem lances
     if capturada is not None and capturada[1] == "K":
         estado.fim_de_jogo = True
         estado.vencedor = quem
@@ -256,7 +272,7 @@ def aplicar_lance(estado: JogoXadrezState, r1: int, c1: int, r2: int, c2: int) -
     if not listar_lances_validos(estado.board, prox_turno):
         estado.fim_de_jogo = True
         estado.vencedor = quem
-        estado.ultimo_lance += f" — Xeque-mate / sem lances! Vitória de {quem}."
+        estado.ultimo_lance += f" — Xeque-mate! Vitória de {quem}."
         return
 
     estado.turno = prox_turno
@@ -271,7 +287,6 @@ def executar_lance_bot_gato(estado: JogoXadrezState) -> None:
         estado.vencedor = "Brancas"
         return
 
-    # Prioriza capturas de maior valor
     melhores = []
     maior_pts = -1
     for r1, c1, r2, c2 in lances:
@@ -287,6 +302,43 @@ def executar_lance_bot_gato(estado: JogoXadrezState) -> None:
     aplicar_lance(estado, r1, c1, r2, c2)
 
 
+def ao_tocar_casa(estado: JogoXadrezState, r_alvo: int, c_alvo: int) -> None:
+    if estado.fim_de_jogo or not dentro_tabuleiro(r_alvo, c_alvo):
+        return
+    pode_jogar = (
+        estado.modo in ("Outra pessoa", "Sozinha")
+        or (estado.modo == "Bot Gato" and estado.turno == "w")
+    )
+    if not pode_jogar:
+        return
+
+    letras_col = "abcdefgh"
+    nums_lin = "87654321"
+    coord_txt = f"{letras_col[c_alvo]}{nums_lin[r_alvo]}"
+    peca_casa = estado.board[r_alvo][c_alvo]
+
+    if estado.selecionada is None:
+        if peca_casa is not None and peca_casa[0] == estado.turno:
+            estado.selecionada = (r_alvo, c_alvo)
+            estado.ultimo_lance = f"Peça selecionada em {coord_txt}. Toque na casa de destino."
+        else:
+            estado.ultimo_lance = f"Toque em uma peça das {'Brancas' if estado.turno == 'w' else 'Pretas'}."
+    else:
+        r1, c1 = estado.selecionada
+        if (r1, c1) == (r_alvo, c_alvo):
+            estado.selecionada = None
+            estado.ultimo_lance = f"Seleção em {coord_txt} cancelada."
+        elif peca_casa is not None and peca_casa[0] == estado.turno:
+            estado.selecionada = (r_alvo, c_alvo)
+            estado.ultimo_lance = f"Nova peça selecionada em {coord_txt}."
+        elif movimento_valido(estado.board, r1, c1, r_alvo, c_alvo):
+            aplicar_lance(estado, r1, c1, r_alvo, c_alvo)
+            if estado.modo == "Bot Gato" and estado.turno == "b" and not estado.fim_de_jogo:
+                executar_lance_bot_gato(estado)
+        else:
+            estado.ultimo_lance = f"Movimento inválido para {coord_txt}!"
+
+
 def ponte_audio_e_teclado(musica_ativa: bool) -> None:
     components.html(
         f"""
@@ -295,7 +347,7 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
             const parentWin = window.parent;
             const ativa = {str(musica_ativa).lower()};
 
-            if (!parentWin.__xadrezGatoAudio) {{
+            if (!parentWin.__xadrezGatoAudioV2) {{
                 const AudioCtx = parentWin.AudioContext || parentWin.webkitAudioContext;
                 if (AudioCtx) {{
                     const ctx = new AudioCtx();
@@ -305,7 +357,7 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
                     ];
                     let idx = 0;
                     const timer = setInterval(() => {{
-                        if (!parentWin.__xadrezGatoAudio || !parentWin.__xadrezGatoAudio.ativa) return;
+                        if (!parentWin.__xadrezGatoAudioV2 || !parentWin.__xadrezGatoAudioV2.ativa) return;
                         if (ctx.state === 'suspended') {{
                             ctx.resume().catch(() => {{}});
                         }}
@@ -322,14 +374,14 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
                         osc.start();
                         osc.stop(ctx.currentTime + 0.17);
                     }}, 210);
-                    parentWin.__xadrezGatoAudio = {{ ctx, timer, ativa }};
+                    parentWin.__xadrezGatoAudioV2 = {{ ctx, timer, ativa }};
                 }}
             }} else {{
-                parentWin.__xadrezGatoAudio.ativa = ativa;
+                parentWin.__xadrezGatoAudioV2.ativa = ativa;
             }}
 
-            if (!parentWin.__xadrezGatoKeyBound) {{
-                parentWin.__xadrezGatoKeyBound = true;
+            if (!parentWin.__xadrezGatoKeyBoundV2) {{
+                parentWin.__xadrezGatoKeyBoundV2 = true;
                 parentWin.document.addEventListener('keydown', (e) => {{
                     const key = e.key.toLowerCase();
                     if (['a', 'b', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {{
@@ -346,30 +398,42 @@ def ponte_audio_e_teclado(musica_ativa: bool) -> None:
     )
 
 
-def processar_teclas(estado: JogoXadrezState) -> None:
-    raw = st.query_params.get("tecla")
-    if not raw:
-        return
-    parte = str(raw).split("_")[0].lower()
-    if parte == "a":
-        estado.skin_idx = (estado.skin_idx + 1) % len(SKINS_GATO)
-    elif parte == "b":
-        estado.acessorio_idx = (estado.acessorio_idx + 1) % len(ACESSORIOS_GATO)
-    elif parte in ("arrowup", "arrowdown", "arrowleft", "arrowright"):
-        estado.skin_idx = (estado.skin_idx + 1) % len(SKINS_GATO)
-    st.query_params.clear()
+def processar_eventos_query(estado: JogoXadrezState) -> None:
+    mudou = False
+    raw_tecla = st.query_params.get("tecla")
+    if raw_tecla:
+        parte = str(raw_tecla).split("_")[0].lower()
+        if parte == "a":
+            estado.skin_idx = (estado.skin_idx + 1) % len(SKINS_GATO)
+            mudou = True
+        elif parte == "b":
+            estado.acessorio_idx = (estado.acessorio_idx + 1) % len(ACESSORIOS_GATO)
+            mudou = True
+        elif parte in ("arrowup", "arrowdown", "arrowleft", "arrowright"):
+            estado.skin_idx = (estado.skin_idx + 1) % len(SKINS_GATO)
+            mudou = True
+
+    raw_casa = st.query_params.get("casa")
+    if raw_casa:
+        # Formato esperado: r_c_timestamp
+        partes = str(raw_casa).split("_")
+        if len(partes) >= 2 and partes[0].isdigit() and partes[1].isdigit():
+            ao_tocar_casa(estado, int(partes[0]), int(partes[1]))
+            mudou = True
+
+    if mudou:
+        st.query_params.clear()
 
 
-def desenhar_bot_gato_apresentador(surf: pygame.Surface, estado: JogoXadrezState, x: int, y: int) -> None:
+def desenhar_bot_gato(surf: pygame.Surface, estado: JogoXadrezState, x: int, y: int) -> None:
     skin = SKINS_GATO[estado.skin_idx % len(SKINS_GATO)]
     acc = ACESSORIOS_GATO[estado.acessorio_idx % len(ACESSORIOS_GATO)]
     corpo = skin["corpo"]
     sombra = skin["sombra"]
     orelha = skin["orelha"]
 
-    # Corpo do gato
     pygame.draw.ellipse(surf, corpo, (x - 18, y - 12, 36, 26))
-    if skin["id"] == "calico":
+    if skin["id"] == "amora":
         pygame.draw.ellipse(surf, sombra, (x - 14, y - 10, 14, 12))
         pygame.draw.ellipse(surf, orelha, (x + 2, y - 4, 12, 11))
 
@@ -379,12 +443,10 @@ def desenhar_bot_gato_apresentador(surf: pygame.Surface, estado: JogoXadrezState
         pygame.draw.rect(surf, (60, 130, 240), (x - 14, y - 6, 28, 16), border_radius=6)
         pygame.draw.line(surf, (255, 230, 80), (x - 12, y), (x + 12, y), 2)
 
-    # Cabeça e orelhas
     pygame.draw.circle(surf, corpo, (x, y - 16), 14)
     pygame.draw.polygon(surf, orelha, [(x - 11, y - 24), (x - 14, y - 36), (x - 3, y - 28)])
     pygame.draw.polygon(surf, orelha, [(x + 11, y - 24), (x + 14, y - 36), (x + 3, y - 28)])
 
-    # Olhos
     pygame.draw.circle(surf, (20, 20, 25), (x - 5, y - 17), 2)
     pygame.draw.circle(surf, (20, 20, 25), (x + 5, y - 17), 2)
 
@@ -404,69 +466,77 @@ def desenhar_bot_gato_apresentador(surf: pygame.Surface, estado: JogoXadrezState
         pygame.draw.line(surf, (45, 115, 235), (x + 5, y - 27), (x + 16, y - 27), 3)
 
 
-def desenhar_cenario_fundo(surf: pygame.Surface, tema: str, t: float) -> None:
-    info = TEMAS_TABULEIRO.get(tema, TEMAS_TABULEIRO["Universo"])
+def desenhar_cenario_fundo(surf: pygame.Surface, tema_fundo: str, t: float) -> None:
+    info = TEMAS_GERAIS.get(tema_fundo, TEMAS_GERAIS["1 - Universo"])
     surf.fill(info["bg"])
-    if tema == "Universo":
+    if "Universo" in tema_fundo:
         rng = random.Random(11)
-        for _ in range(36):
+        for _ in range(40):
             sx = rng.randint(0, BOARD_SIZE - 1)
-            sy = rng.randint(0, BOARD_SIZE - 1)
+            sy = rng.randint(0, BOARD_SIZE + HUD_H - 1)
             pygame.draw.circle(surf, (200, 220, 255), (sx, sy), 1)
-    elif tema == "Doceria":
+    elif "Doceria" in tema_fundo:
         for i in range(6):
             cx = (i * 90 + int(t * 15)) % BOARD_SIZE
-            pygame.draw.circle(surf, (255, 175, 205), (cx, 35 + (i % 3) * 140), 12)
-    elif tema == "Fazenda":
-        pygame.draw.rect(surf, (82, 162, 64), (0, BOARD_SIZE - 26, BOARD_SIZE, 26))
-    elif tema == "Rick and Morty":
-        pygame.draw.circle(surf, (80, 240, 90), (BOARD_SIZE - 45, 45), 24, 3)
+            pygame.draw.circle(surf, (255, 175, 205), (cx, 75 + (i % 3) * 140), 12)
+    elif "Fazenda" in tema_fundo:
+        pygame.draw.rect(surf, (82, 162, 64), (0, BOARD_SIZE + HUD_H - 22, BOARD_SIZE, 22))
+    elif "Rick and Morty" in tema_fundo:
+        pygame.draw.circle(surf, (80, 240, 90), (BOARD_SIZE - 42, 85), 22, 3)
 
 
-def renderizar_tabuleiro(estado: JogoXadrezState) -> Image.Image:
+def obter_cores_tabuleiro(estado: JogoXadrezState) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+    override = PALETAS_TABULEIRO.get(estado.tema_tabuleiro)
+    if override is not None:
+        return override
+    tema = TEMAS_GERAIS.get(estado.tema_fundo, TEMAS_GERAIS["1 - Universo"])
+    return tema["clara"], tema["escura"], tema["destaque"]
+
+
+def renderizar_imagem_jogo(estado: JogoXadrezState) -> Image.Image:
     pygame.init()
-    total_h = BOARD_SIZE + 54
+    total_h = BOARD_SIZE + HUD_H
     surf = pygame.Surface((BOARD_SIZE, total_h))
-    desenhar_cenario_fundo(surf, estado.tema, time.time())
+    desenhar_cenario_fundo(surf, estado.tema_fundo, time.time())
 
-    tema_info = TEMAS_TABULEIRO.get(estado.tema, TEMAS_TABULEIRO["Universo"])
-    fonte_peca = pygame.font.SysFont("dejavusans", 36)
+    clara, escura, destaque = obter_cores_tabuleiro(estado)
+    fonte_peca = pygame.font.SysFont("dejavusans", 38)
     fonte_hud = pygame.font.SysFont(None, 22)
 
-    # Barra superior com Bot Gato e Placar
-    pygame.draw.rect(surf, (18, 22, 34), (0, 0, BOARD_SIZE, 54))
-    desenhar_bot_gato_apresentador(surf, estado, 28, 38)
+    pygame.draw.rect(surf, (18, 22, 34), (0, 0, BOARD_SIZE, HUD_H))
+    desenhar_bot_gato(surf, estado, 28, 42)
+    skin_curto = SKINS_GATO[estado.skin_idx % len(SKINS_GATO)]["nome"].split(" ")[0]
     txt_placar = fonte_hud.render(
-        f"Placar — Brancas: {estado.pts_w} | Pretas/Bot: {estado.pts_b} | Turno: {'Brancas' if estado.turno == 'w' else 'Pretas'}",
+        f"Bot: {skin_curto} | Pts W: {estado.pts_w} | Pts B: {estado.pts_b} | Turno: {'Brancas' if estado.turno == 'w' else 'Pretas'}",
         True,
         (255, 255, 255),
     )
-    surf.blit(txt_placar, (56, 18))
+    surf.blit(txt_placar, (56, 19))
 
-    offset_y = 54
     for r in range(8):
         for c in range(8):
             x = c * CELL
-            y = offset_y + r * CELL
-            cor_casa = tema_info["clara"] if (r + c) % 2 == 0 else tema_info["escura"]
+            y = HUD_H + r * CELL
+            cor_casa = clara if (r + c) % 2 == 0 else escura
             pygame.draw.rect(surf, cor_casa, (x, y, CELL, CELL))
 
             if estado.selecionada == (r, c):
-                pygame.draw.rect(surf, tema_info["destaque"], (x + 2, y + 2, CELL - 4, CELL - 4), width=4)
+                pygame.draw.rect(surf, destaque, (x + 2, y + 2, CELL - 4, CELL - 4), width=4)
             elif estado.selecionada is not None:
                 sr, sc = estado.selecionada
                 if movimento_valido(estado.board, sr, sc, r, c):
-                    pygame.draw.circle(surf, tema_info["destaque"], (x + CELL // 2, y + CELL // 2), 8)
+                    pygame.draw.circle(surf, destaque, (x + CELL // 2, y + CELL // 2), 8)
 
             peca = estado.board[r][c]
             if peca is not None:
                 cor_p, tipo_p = peca
                 simbolo = SIMBOLO_PECA.get((cor_p, tipo_p), "?")
-                cor_glyph = (255, 252, 240) if cor_p == "w" else (28, 28, 36)
-                if estado.estilo_pecas == "Pastel":
-                    cor_glyph = (255, 245, 250) if cor_p == "w" else (110, 65, 135)
-                elif estado.estilo_pecas == "Portal":
-                    cor_glyph = (180, 255, 160) if cor_p == "w" else (45, 140, 110)
+                if estado.estilo_pecas == "Alto Contraste":
+                    cor_glyph = (255, 255, 255) if cor_p == "w" else (15, 15, 20)
+                elif estado.estilo_pecas == "Pastel Real":
+                    cor_glyph = (255, 245, 250) if cor_p == "w" else (105, 60, 130)
+                else:
+                    cor_glyph = (255, 252, 240) if cor_p == "w" else (28, 28, 36)
 
                 sombra_g = fonte_peca.render(simbolo, True, (0, 0, 0))
                 glyph = fonte_peca.render(simbolo, True, cor_glyph)
@@ -490,16 +560,53 @@ def renderizar_tabuleiro(estado: JogoXadrezState) -> Image.Image:
     return Image.frombytes("RGB", (BOARD_SIZE, total_h), raw)
 
 
+def renderizar_tabuleiro_tocavel(img: Image.Image) -> None:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    components.html(
+        f"""
+        <div style="display:flex;justify-content:center;width:100%;">
+          <img id="boardImg" src="data:image/png;base64,{b64}"
+               style="width:100%;max-width:{BOARD_SIZE}px;aspect-ratio:{BOARD_SIZE}/{BOARD_SIZE + HUD_H};cursor:pointer;border-radius:10px;touch-action:manipulation;" />
+        </div>
+        <script>
+        (function() {{
+            const img = document.getElementById('boardImg');
+            if (!img) return;
+            img.addEventListener('click', (e) => {{
+                const rect = img.getBoundingClientRect();
+                const scaleX = {BOARD_SIZE} / rect.width;
+                const scaleY = {BOARD_SIZE + HUD_H} / rect.height;
+                const x = (e.clientX - rect.left) * scaleX;
+                const y = (e.clientY - rect.top) * scaleY;
+                if (y < {HUD_H}) return;
+                const col = Math.floor(x / {CELL});
+                const row = Math.floor((y - {HUD_H}) / {CELL});
+                if (row >= 0 && row < 8 && col >= 0 && col < 8) {{
+                    const url = new URL(window.parent.location.href);
+                    url.searchParams.set('casa', row + '_' + col + '_' + Date.now());
+                    window.parent.history.replaceState({{}}, '', url.toString());
+                }}
+            }});
+        }})();
+        </script>
+        """,
+        height=560,
+    )
+
+
 # --- INTERFACE STREAMLIT ---
 estado = obter_estado()
-processar_teclas(estado)
+processar_eventos_query(estado)
 ponte_audio_e_teclado(estado.musica_ativa)
 
-st.title("♟️ Xadrez do Gato — 4 Temas")
+st.title("♟️ Xadrez do Gato")
 
-# Escolha de modo, tema e estilo de peças (inicia imediatamente)
-c_modo, c_tema, c_estilo = st.columns(3)
-with c_modo:
+# Escolha de modo, tema de fundo, tema de tabuleiro e estilo de peças (início imediato)
+c1, c2 = st.columns(2)
+with c1:
     novo_modo = st.selectbox(
         "Modo de jogo",
         ["Bot Gato", "Outra pessoa", "Sozinha"],
@@ -511,17 +618,28 @@ with c_modo:
             executar_lance_bot_gato(estado)
         st.rerun()
 
-with c_tema:
-    novo_tema = st.selectbox(
-        "Tema (Fundo e Tabuleiro)",
-        list(TEMAS_TABULEIRO.keys()),
-        index=list(TEMAS_TABULEIRO.keys()).index(estado.tema),
+with c2:
+    novo_tema_fundo = st.selectbox(
+        "Tema de fundo",
+        list(TEMAS_GERAIS.keys()),
+        index=list(TEMAS_GERAIS.keys()).index(estado.tema_fundo),
     )
-    if novo_tema != estado.tema:
-        estado.tema = novo_tema
+    if novo_tema_fundo != estado.tema_fundo:
+        estado.tema_fundo = novo_tema_fundo
         st.rerun()
 
-with c_estilo:
+c3, c4 = st.columns(2)
+with c3:
+    novo_tema_tab = st.selectbox(
+        "Tema do tabuleiro",
+        list(PALETAS_TABULEIRO.keys()),
+        index=list(PALETAS_TABULEIRO.keys()).index(estado.tema_tabuleiro),
+    )
+    if novo_tema_tab != estado.tema_tabuleiro:
+        estado.tema_tabuleiro = novo_tema_tab
+        st.rerun()
+
+with c4:
     novo_estilo = st.selectbox(
         "Estilo das peças",
         ESTILOS_PECAS,
@@ -531,17 +649,17 @@ with c_estilo:
         estado.estilo_pecas = novo_estilo
         st.rerun()
 
-# Controles do Bot Gato (A: cor/skin, B: acessórios/estampas, Som ON/OFF)
-c_a, c_b, c_som = st.columns(3)
-with c_a:
-    if st.button("🎨 [A] Skin do Gato", use_container_width=True):
+# Controles A (Sahur / Amora / Romeu), B (acessórios/estampas) e Música ON/OFF
+ca, cb, csom = st.columns(3)
+with ca:
+    if st.button("🎨 [A] Skin Gato", use_container_width=True):
         estado.skin_idx = (estado.skin_idx + 1) % len(SKINS_GATO)
         st.rerun()
-with c_b:
-    if st.button("🎀 [B] Acessório/Estampa", use_container_width=True):
+with cb:
+    if st.button("🎀 [B] Acessório", use_container_width=True):
         estado.acessorio_idx = (estado.acessorio_idx + 1) % len(ACESSORIOS_GATO)
         st.rerun()
-with c_som:
+with csom:
     rotulo_som = "🔊 Música: ON" if estado.musica_ativa else "🔇 Música: OFF"
     if st.button(rotulo_som, use_container_width=True):
         estado.musica_ativa = not estado.musica_ativa
@@ -550,61 +668,15 @@ with c_som:
 skin_nome = SKINS_GATO[estado.skin_idx % len(SKINS_GATO)]["nome"]
 acc_nome = ACESSORIOS_GATO[estado.acessorio_idx % len(ACESSORIOS_GATO)]
 st.caption(
-    f"Bot Gato: **{skin_nome}** | Acessório: **{acc_nome}** | "
+    f"Skin: **{skin_nome}** | Acessório: **{acc_nome}** | "
     f"Placar: **Brancas {estado.pts_w}** x **{estado.pts_b} Pretas** | {estado.ultimo_lance}"
 )
 
-# Tabuleiro renderizado via pygame-ce
-img_board = renderizar_tabuleiro(estado)
-st.image(img_board, use_container_width=True)
+# Tabuleiro interativo por toque/clique na casa
+img_jogo = renderizar_imagem_jogo(estado)
+renderizar_tabuleiro_tocavel(img_jogo)
 
-# Controles touch/mobile para selecionar linha e coluna e tocar para mover
-if not estado.fim_de_jogo:
-    st.markdown("**Toque para selecionar e mover na ordem do xadrez:**")
-    col_l, col_c, col_acao = st.columns([1, 1, 1.4])
-    letras_col = ["a", "b", "c", "d", "e", "f", "g", "h"]
-    nums_lin = ["8", "7", "6", "5", "4", "3", "2", "1"]
-
-    sel_r, sel_c = estado.selecionada if estado.selecionada else (6, 4)
-    with col_l:
-        esc_lin = st.selectbox("Linha", nums_lin, index=sel_r, key="sel_lin_touch")
-    with col_c:
-        esc_col = st.selectbox("Coluna", letras_col, index=sel_c, key="sel_col_touch")
-
-    r_alvo = nums_lin.index(esc_lin)
-    c_alvo = letras_col.index(esc_col)
-
-    with col_acao:
-        st.write("")
-        st.write("")
-        if st.button("👆 Apertar / Confirmar Casa", use_container_width=True, type="primary"):
-            pode_jogar = (
-                estado.modo in ("Outra pessoa", "Sozinha")
-                or (estado.modo == "Bot Gato" and estado.turno == "w")
-            )
-            if pode_jogar:
-                peca_casa = estado.board[r_alvo][c_alvo]
-                if estado.selecionada is None:
-                    if peca_casa is not None and peca_casa[0] == estado.turno:
-                        estado.selecionada = (r_alvo, c_alvo)
-                        estado.ultimo_lance = f"Selecionada {esc_col}{esc_lin} ({peca_casa[1]})."
-                    else:
-                        estado.ultimo_lance = f"Escolha uma peça da vez ({'Brancas' if estado.turno == 'w' else 'Pretas'})."
-                else:
-                    r1, c1 = estado.selecionada
-                    if (r1, c1) == (r_alvo, c_alvo):
-                        estado.selecionada = None
-                    elif peca_casa is not None and peca_casa[0] == estado.turno:
-                        estado.selecionada = (r_alvo, c_alvo)
-                    elif movimento_valido(estado.board, r1, c1, r_alvo, c_alvo):
-                        aplicar_lance(estado, r1, c1, r_alvo, c_alvo)
-                        if estado.modo == "Bot Gato" and estado.turno == "b" and not estado.fim_de_jogo:
-                            executar_lance_bot_gato(estado)
-                    else:
-                        estado.ultimo_lance = "Movimento inválido para essa peça!"
-            st.rerun()
-
-# Tela de Fim de Jogo + Botão de Reiniciar
+# Fim de jogo + Botão de Reiniciar
 if estado.fim_de_jogo:
     st.error(
         f"**Fim de jogo!** Vencedor: **{estado.vencedor}** — "
