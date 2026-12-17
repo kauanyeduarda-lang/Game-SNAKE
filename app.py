@@ -4,10 +4,10 @@ import random
 import time
 from dataclasses import dataclass, field
 
-import numpy as np
 from PIL import Image
 import pygame
 import streamlit as st
+import streamlit.components.v1 as components
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
@@ -15,7 +15,7 @@ st.set_page_config(page_title="Fly Cat — 4 Fases", page_icon="🐱", layout="c
 
 WIDTH, HEIGHT = 480, 600
 FPS = 30
-STATE_KEY = "jogo_v3"
+STATE_KEY = "jogo_v4"
 
 SKINS = [
     {
@@ -91,7 +91,7 @@ class Particula:
 
 @dataclass
 class JogoState:
-    status: str = "aguardando"  # aguardando | jogando | game_over
+    status: str = "jogando"  # inicia imediatamente
     cat_x: float = 175.0
     cat_y: float = HEIGHT * 0.45
     target_x: float = 175.0
@@ -101,13 +101,14 @@ class JogoState:
     skin_idx: int = 0
     acessorio_idx: int = 0
     score: int = 0
-    base_speed: float = 2.6  # Velocidade baixa no início
+    base_speed: float = 2.4  # velocidade pequena no início
     obstaculos: list[Obstaculo] = field(default_factory=list)
     particulas: list[Particula] = field(default_factory=list)
-    spawn_timer: float = 0.0
+    spawn_timer: float = 0.2
     wing_phase: float = 0.0
     last_tick: float = field(default_factory=time.time)
     motivo_morte: str = ""
+    musica_ativa: bool = True
 
 
 def obter_jogo() -> JogoState:
@@ -122,6 +123,8 @@ def obter_jogo() -> JogoState:
         jogo.target_x = jogo.cat_x
     if not hasattr(jogo, "target_y"):
         jogo.target_y = jogo.cat_y
+    if not hasattr(jogo, "musica_ativa"):
+        jogo.musica_ativa = True
     return jogo
 
 
@@ -137,8 +140,10 @@ def reiniciar_jogo() -> None:
         dog_y=HEIGHT * 0.45,
         skin_idx=atual.skin_idx,
         acessorio_idx=atual.acessorio_idx,
+        musica_ativa=atual.musica_ativa,
         score=0,
-        base_speed=2.6,
+        base_speed=2.4,
+        spawn_timer=0.2,
     )
 
 
@@ -148,6 +153,87 @@ def fase_atual(score: int) -> dict:
         if score >= f["pts_min"]:
             atual = f
     return atual
+
+
+def ponte_audio_e_teclado(musica_ativa: bool) -> None:
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const parentWin = window.parent;
+            const ativa = {str(musica_ativa).lower()};
+
+            if (!parentWin.__flyCatAudio) {{
+                const AudioCtx = parentWin.AudioContext || parentWin.webkitAudioContext;
+                if (AudioCtx) {{
+                    const ctx = new AudioCtx();
+                    const notas = [
+                        523, 659, 784, 1046, 784, 659, 587, 784,
+                        880, 784, 659, 587, 523, 587, 659, 523
+                    ];
+                    let idx = 0;
+                    const timer = setInterval(() => {{
+                        if (!parentWin.__flyCatAudio || !parentWin.__flyCatAudio.ativa) return;
+                        if (ctx.state === 'suspended') {{
+                            ctx.resume().catch(() => {{}});
+                        }}
+                        const freq = notas[idx % notas.length];
+                        idx++;
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+                        gain.gain.setValueAtTime(0.04, ctx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 0.16);
+                    }}, 180);
+                    parentWin.__flyCatAudio = {{ ctx, timer, ativa }};
+                }}
+            }} else {{
+                parentWin.__flyCatAudio.ativa = ativa;
+            }}
+
+            if (!parentWin.__flyCatKeyBound) {{
+                parentWin.__flyCatKeyBound = true;
+                parentWin.document.addEventListener('keydown', (e) => {{
+                    const key = e.key.toLowerCase();
+                    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'a', 'b'].includes(key)) {{
+                        const url = new URL(parentWin.location.href);
+                        url.searchParams.set('tecla', key + '_' + Date.now());
+                        parentWin.history.replaceState({{}}, '', url.toString());
+                    }}
+                }});
+            }}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def processar_tecla_query(jogo: JogoState) -> None:
+    raw = st.query_params.get("tecla")
+    if not raw:
+        return
+    parte = str(raw).split("_")[0].lower()
+    if parte == "a":
+        jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
+    elif parte == "b":
+        jogo.acessorio_idx = (jogo.acessorio_idx + 1) % len(ACESSORIOS)
+    elif parte in ("arrowup", "arrowdown", "arrowleft", "arrowright"):
+        jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
+        if parte == "arrowup":
+            jogo.target_y = max(46.0, jogo.target_y - 55.0)
+        elif parte == "arrowdown":
+            jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 55.0)
+        elif parte == "arrowleft":
+            jogo.target_x = max(120.0, jogo.target_x - 45.0)
+        elif parte == "arrowright":
+            jogo.target_x = min(WIDTH - 55.0, jogo.target_x + 45.0)
+    st.query_params.clear()
 
 
 def criar_obstaculo(fase_num: int, velocidade: float) -> Obstaculo:
@@ -169,7 +255,7 @@ def criar_obstaculo(fase_num: int, velocidade: float) -> Obstaculo:
         y=float(y),
         size=size,
         cor=cor,
-        vy=vy * (1.0 + (velocidade - 2.6) * 0.12),
+        vy=vy * (1.0 + (velocidade - 2.4) * 0.12),
     )
 
 
@@ -204,20 +290,19 @@ def passo_simulacao(jogo: JogoState, dt: float) -> None:
         return
 
     fase = fase_atual(jogo.score)
-    velocidade_atual = jogo.base_speed + jogo.score * 0.15
+    velocidade_atual = jogo.base_speed + jogo.score * 0.16
 
-    # Movimento suave em direção ao alvo definido pelas setas
-    jogo.cat_y += (jogo.target_y - jogo.cat_y) * 9.5 * dt
-    jogo.cat_x += (jogo.target_x - jogo.cat_x) * 8.0 * dt
+    # Gatinho segue a posição alvo (mouse / touch / setas)
+    jogo.cat_y += (jogo.target_y - jogo.cat_y) * 10.0 * dt
+    jogo.cat_x += (jogo.target_x - jogo.cat_x) * 8.5 * dt
     jogo.cat_y = max(46.0, min(HEIGHT - 44.0, jogo.cat_y))
     jogo.cat_x = max(120.0, min(WIDTH - 55.0, jogo.cat_x))
 
     # Pitbull branco com marrom persegue o gatinho
-    jogo.dog_y += (jogo.cat_y - jogo.dog_y) * 3.0 * dt
+    jogo.dog_y += (jogo.cat_y - jogo.dog_y) * 3.1 * dt
     jogo.dog_y = max(50.0, min(HEIGHT - 48.0, jogo.dog_y))
     jogo.dog_x = 48.0 + math.sin(time.time() * 4.5) * 12.0
 
-    # Spawn de obstáculos quadrados coloridos
     jogo.spawn_timer -= dt
     intervalo = max(0.85, 1.75 - jogo.score * 0.025)
     if jogo.spawn_timer <= 0:
@@ -229,7 +314,7 @@ def passo_simulacao(jogo: JogoState, dt: float) -> None:
 
     if cat_rect.colliderect(dog_rect):
         jogo.status = "game_over"
-        jogo.motivo_morte = "O pitbull alcançou o gatinho!"
+        jogo.motivo_morte = "O pitbull branco com marrom alcançou o gatinho!"
         emitir_particulas(jogo, jogo.cat_x, jogo.cat_y, (255, 80, 80), 16)
         return
 
@@ -244,7 +329,7 @@ def passo_simulacao(jogo: JogoState, dt: float) -> None:
         obs_rect = pygame.Rect(int(obs.x), int(obs.y), obs.size, obs.size)
         if cat_rect.colliderect(obs_rect):
             jogo.status = "game_over"
-            jogo.motivo_morte = "Colidiu com um obstáculo colorido!"
+            jogo.motivo_morte = "Colidiu com um quadrado colorido!"
             emitir_particulas(jogo, jogo.cat_x, jogo.cat_y, obs.cor, 16)
             return
 
@@ -314,6 +399,16 @@ def desenhar_obstaculos(surf: pygame.Surface, jogo: JogoState, fase_num: int) ->
         pygame.draw.rect(surf, brilho, (r.x + 3, r.y + 3, r.w - 6, 8), border_radius=4)
         borda = (255, 255, 255) if fase_num != 4 else (130, 255, 75)
         pygame.draw.rect(surf, borda, r, width=2, border_radius=8)
+
+        cx, cy = r.center
+        if fase_num == 1:
+            pygame.draw.circle(surf, (255, 255, 255), (cx, cy), 4)
+        elif fase_num == 2:
+            pygame.draw.line(surf, (255, 240, 245), (r.left + 8, cy), (r.right - 8, cy), 2)
+        elif fase_num == 3:
+            pygame.draw.line(surf, (255, 235, 130), (cx, r.top + 8), (cx, r.bottom - 8), 2)
+        elif fase_num == 4:
+            pygame.draw.circle(surf, (20, 45, 20), (cx, cy), max(4, obs.size // 4), 2)
 
 
 def desenhar_pitbull(surf: pygame.Surface, jogo: JogoState) -> None:
@@ -390,101 +485,4 @@ def renderizar_frame(jogo: JogoState) -> Image.Image:
     desenhar_pitbull(surf, jogo)
     desenhar_gato(surf, jogo)
 
-    for p in jogo.particulas:
-        pygame.draw.circle(surf, p.cor, (int(p.x), int(p.y)), max(2, int(p.vida * 8)))
-
-    pygame.draw.rect(surf, (15, 18, 28), (0, 0, WIDTH, 38))
-    txt_pts = fonte_g.render(f"Pontos: {jogo.score}", True, (255, 255, 255))
-    txt_fase = fonte_p.render(f"Fase {fase['numero']}: {fase['nome']}", True, fase["accent"])
-    surf.blit(txt_pts, (12, 7))
-    surf.blit(txt_fase, (WIDTH - txt_fase.get_width() - 12, 11))
-
-    if jogo.status == "aguardando":
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 128))
-        surf.blit(overlay, (0, 0))
-        m1 = fonte_g.render("TOQUE PARA INICIAR", True, (255, 255, 255))
-        m2 = fonte_p.render("Use as setas na tela para guiar o gatinho", True, (230, 238, 255))
-        surf.blit(m1, (WIDTH // 2 - m1.get_width() // 2, HEIGHT // 2 - 26))
-        surf.blit(m2, (WIDTH // 2 - m2.get_width() // 2, HEIGHT // 2 + 12))
-
-    elif jogo.status == "game_over":
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        overlay.fill((28, 8, 12, 178))
-        surf.blit(overlay, (0, 0))
-        m1 = fonte_g.render("FIM DE JOGO", True, (255, 95, 110))
-        m2 = fonte_p.render(jogo.motivo_morte, True, (255, 255, 255))
-        m3 = fonte_p.render(f"Placar final: {jogo.score} pts", True, (255, 225, 110))
-        surf.blit(m1, (WIDTH // 2 - m1.get_width() // 2, HEIGHT // 2 - 44))
-        surf.blit(m2, (WIDTH // 2 - m2.get_width() // 2, HEIGHT // 2 - 8))
-        surf.blit(m3, (WIDTH // 2 - m3.get_width() // 2, HEIGHT // 2 + 20))
-
-    raw = pygame.image.tostring(surf, "RGB")
-    return Image.frombytes("RGB", (WIDTH, HEIGHT), raw)
-
-
-# --- INTERFACE STREAMLIT ---
-jogo = obter_jogo()
-agora = time.time()
-passo_simulacao(jogo, agora - jogo.last_tick)
-jogo.last_tick = agora
-
-st.title("🐱 Fly Cat — 4 Fases")
-
-if jogo.status == "aguardando":
-    if st.button("👆 TOQUE / CLIQUE NA TELA PARA INICIAR", use_container_width=True, type="primary"):
-        reiniciar_jogo()
-        st.rerun()
-
-frame_img = renderizar_frame(jogo)
-st.image(frame_img, use_container_width=True)
-
-# Setas na tela para mobile / touch
-_, col_up, _ = st.columns([1, 1, 1])
-with col_up:
-    if st.button("⬆️ CIMA", use_container_width=True):
-        jogo.target_y = max(46.0, jogo.target_y - 60.0)
-        if jogo.status == "aguardando":
-            reiniciar_jogo()
-        st.rerun()
-
-col_left, col_down, col_right = st.columns([1, 1, 1])
-with col_left:
-    if st.button("⬅️ ESQ", use_container_width=True):
-        jogo.target_x = max(120.0, jogo.target_x - 45.0)
-        st.rerun()
-with col_down:
-    if st.button("⬇️ BAIXO", use_container_width=True):
-        jogo.target_y = min(HEIGHT - 44.0, jogo.target_y + 60.0)
-        if jogo.status == "aguardando":
-            reiniciar_jogo()
-        st.rerun()
-with col_right:
-    if st.button("➡️ DIR", use_container_width=True):
-        jogo.target_x = min(WIDTH - 55.0, jogo.target_x + 45.0)
-        st.rerun()
-
-# Botões / atalhos de customização (Skin A e Acessório B)
-c_a, c_b = st.columns(2)
-with c_a:
-    if st.button("🎨 [A] Trocar Skin", use_container_width=True):
-        jogo.skin_idx = (jogo.skin_idx + 1) % len(SKINS)
-        st.rerun()
-with c_b:
-    if st.button("🎀 [B] Trocar Acessório", use_container_width=True):
-        jogo.acessorio_idx = (jogo.acessorio_idx + 1) % len(ACESSORIOS)
-        st.rerun()
-
-skin_atual = SKINS[jogo.skin_idx % len(SKINS)]["nome"]
-acc_atual = ACESSORIOS[jogo.acessorio_idx % len(ACESSORIOS)]
-st.caption(f"Skin: **{skin_atual}** | Acessório: **{acc_atual}** | Fases: Universo → Japão → Fazenda → Rick and Morty")
-
-if jogo.status == "game_over":
-    st.error(f"**Fim de jogo!** {jogo.motivo_morte} — Placar final: **{jogo.score}**")
-    if st.button("🔄 Reiniciar Jogo", use_container_width=True, type="primary"):
-        reiniciar_jogo()
-        st.rerun()
-
-if jogo.status == "jogando":
-    time.sleep(1.0 / FPS)
-    st.rerun()
+    for p in
