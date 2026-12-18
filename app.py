@@ -43,9 +43,24 @@ HTML_GAME = """<!DOCTYPE html>
       display: flex; justify-content: space-between; align-items: center;
       pointer-events: none; z-index: 5;
     }
+    .hud-left {
+      display: flex; align-items: center; gap: 8px;
+    }
     .score-pill {
       font-size: 1.65rem; font-weight: 900; color: #fff;
       text-shadow: 0 3px 0 rgba(0,0,0,0.45), 0 0 12px rgba(0,0,0,0.25);
+      transition: transform 0.14s ease;
+    }
+    .score-pill.bump {
+      transform: scale(1.24);
+      color: #fef08a;
+    }
+    .level-pill {
+      font-size: 0.78rem; font-weight: 800; color: #fef3c7;
+      background: rgba(15, 23, 42, 0.58);
+      border: 1px solid rgba(254, 240, 138, 0.35);
+      border-radius: 999px; padding: 4px 9px;
+      backdrop-filter: blur(4px);
     }
     .btn-sound {
       pointer-events: auto;
@@ -92,7 +107,10 @@ HTML_GAME = """<!DOCTYPE html>
 <body>
   <div class="wrap">
     <div class="top-bar">
-      <div id="hud-score" class="score-pill">0</div>
+      <div class="hud-left">
+        <div id="hud-score" class="score-pill">0</div>
+        <div id="hud-level" class="level-pill">Nv. 1</div>
+      </div>
       <button id="btn-sound" class="btn-sound">🔊 Som: ON</button>
     </div>
 
@@ -101,7 +119,7 @@ HTML_GAME = """<!DOCTYPE html>
     <div id="overlay-start" class="overlay">
       <div class="card">
         <h1>Flappy Cat</h1>
-        <p class="sub">Toque na tela ou pressione <strong>Espaço</strong> para o gato laranja voar.</p>
+        <p class="sub">Cada cano vale <strong>+1 ponto</strong>. Quanto maior a pontuação, mais rápido e estreito fica!</p>
         <div class="stats">
           <div><span>Recorde</span><strong id="start-best">0</strong></div>
         </div>
@@ -115,6 +133,7 @@ HTML_GAME = """<!DOCTYPE html>
         <p id="over-medal" class="sub"></p>
         <div class="stats">
           <div><span>Pontos</span><strong id="over-score">0</strong></div>
+          <div><span>Nível</span><strong id="over-level">1</strong></div>
           <div><span>Recorde</span><strong id="over-best">0</strong></div>
         </div>
         <button id="btn-restart" class="btn-play">↻ Jogar Novamente</button>
@@ -170,10 +189,17 @@ HTML_GAME = """<!DOCTYPE html>
     const GRAVITY = 980;
     const JUMP = -320;
     const PIPE_W = 54;
-    const PIPE_GAP = 128;
-    const PIPE_SPEED = 148;
+
+    function getDifficulty(score) {
+      const level = Math.floor(score / 5) + 1;
+      const speed = Math.min(275, 148 + score * 3.4);
+      const gap = Math.max(92, 128 - score * 0.95);
+      const spawnInterval = Math.max(0.88, (222 / speed));
+      return { level, speed, gap, spawnInterval };
+    }
 
     const hudScore = document.getElementById('hud-score');
+    const hudLevel = document.getElementById('hud-level');
     const ovStart = document.getElementById('overlay-start');
     const ovOver = document.getElementById('overlay-over');
     document.getElementById('start-best').textContent = state.best;
@@ -184,13 +210,23 @@ HTML_GAME = """<!DOCTYPE html>
       e.target.textContent = soundOn ? '🔊 Som: ON' : '🔇 Som: OFF';
     };
 
+    function bumpScoreUI(score) {
+      hudScore.textContent = String(score);
+      const { level } = getDifficulty(score);
+      hudLevel.textContent = `Nv. ${level}`;
+      hudScore.classList.remove('bump');
+      void hudScore.offsetWidth;
+      hudScore.classList.add('bump');
+      setTimeout(() => hudScore.classList.remove('bump'), 150);
+    }
+
     function resetGame() {
       state.mode = 'play';
       state.score = 0;
       state.cat = { x: 86, y: 200, vy: JUMP * 0.55, r: 15, rot: -0.25 };
       state.pipes = [];
       state.spawnTimer = 0.2;
-      hudScore.textContent = '0';
+      bumpScoreUI(0);
       ovStart.classList.add('hidden');
       ovOver.classList.add('hidden');
       beep(560, 0.08, 'triangle');
@@ -213,7 +249,9 @@ HTML_GAME = """<!DOCTYPE html>
         state.best = state.score;
         localStorage.setItem(BEST_KEY, String(state.best));
       }
+      const { level } = getDifficulty(state.score);
       document.getElementById('over-score').textContent = state.score;
+      document.getElementById('over-level').textContent = String(level);
       document.getElementById('over-best').textContent = state.best;
       document.getElementById('start-best').textContent = state.best;
 
@@ -225,16 +263,18 @@ HTML_GAME = """<!DOCTYPE html>
       ovOver.classList.remove('hidden');
     }
 
-    function spawnPipe() {
-      const minTop = 58;
-      const maxTop = H - GROUND_H - PIPE_GAP - 58;
-      const topH = minTop + Math.random() * (maxTop - minTop);
-      state.pipes.push({ x: W + 10, topH, scored: false });
+    function spawnPipe(gap) {
+      const minTop = 52;
+      const maxTop = H - GROUND_H - gap - 52;
+      const topH = minTop + Math.random() * Math.max(12, maxTop - minTop);
+      state.pipes.push({ x: W + 10, topH, gap, scored: false });
     }
 
     function update(dt) {
+      const diff = getDifficulty(state.score);
+
       for (const c of state.clouds) {
-        c.x -= 22 * c.s * dt;
+        c.x -= (22 + diff.level * 3) * c.s * dt;
         if (c.x < -70) c.x = W + 50;
       }
 
@@ -245,7 +285,7 @@ HTML_GAME = """<!DOCTYPE html>
         return;
       }
 
-      state.groundX = (state.groundX - PIPE_SPEED * dt) % 24;
+      state.groundX = (state.groundX - diff.speed * dt) % 24;
 
       state.cat.vy += GRAVITY * dt;
       state.cat.y += state.cat.vy * dt;
@@ -263,24 +303,31 @@ HTML_GAME = """<!DOCTYPE html>
 
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0) {
-        spawnPipe();
-        state.spawnTimer = 1.48;
+        spawnPipe(diff.gap);
+        state.spawnTimer = diff.spawnInterval;
       }
 
       for (let i = state.pipes.length - 1; i >= 0; i--) {
         const p = state.pipes[i];
-        p.x -= PIPE_SPEED * dt;
+        p.x -= diff.speed * dt;
 
-        if (!p.scored && p.x + PIPE_W < state.cat.x) {
+        // +1 ponto ao avançar pelo centro de cada cano
+        if (!p.scored && p.x + PIPE_W * 0.5 < state.cat.x) {
           p.scored = true;
           state.score += 1;
-          hudScore.textContent = String(state.score);
-          beep(880, 0.09, 'triangle', 0.06);
+          const prevLevel = diff.level;
+          const nextDiff = getDifficulty(state.score);
+          bumpScoreUI(state.score);
+          if (nextDiff.level > prevLevel) {
+            beep(1046, 0.14, 'triangle', 0.07);
+          } else {
+            beep(880, 0.09, 'triangle', 0.06);
+          }
         }
 
         const bx = state.cat.x, by = state.cat.y, br = state.cat.r - 2;
         if (bx + br > p.x && bx - br < p.x + PIPE_W) {
-          if (by - br < p.topH || by + br > p.topH + PIPE_GAP) {
+          if (by - br < p.topH || by + br > p.topH + p.gap) {
             gameOver();
             return;
           }
@@ -291,9 +338,18 @@ HTML_GAME = """<!DOCTYPE html>
     }
 
     function drawSky() {
+      const { level } = getDifficulty(state.score);
       const grad = ctx.createLinearGradient(0, 0, 0, H - GROUND_H);
-      grad.addColorStop(0, '#0ea5e9');
-      grad.addColorStop(1, '#bae6fd');
+      if (level >= 6) {
+        grad.addColorStop(0, '#312e81');
+        grad.addColorStop(1, '#f472b6');
+      } else if (level >= 3) {
+        grad.addColorStop(0, '#1d4ed8');
+        grad.addColorStop(1, '#fdba74');
+      } else {
+        grad.addColorStop(0, '#0ea5e9');
+        grad.addColorStop(1, '#bae6fd');
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H - GROUND_H);
 
@@ -327,7 +383,7 @@ HTML_GAME = """<!DOCTYPE html>
         ctx.strokeRect(p.x, 0, PIPE_W, p.topH);
         ctx.strokeRect(p.x - 4, p.topH - 20, PIPE_W + 8, 20);
 
-        const botY = p.topH + PIPE_GAP;
+        const botY = p.topH + p.gap;
         const botH = H - GROUND_H - botY;
         ctx.fillStyle = g;
         ctx.fillRect(p.x, botY, PIPE_W, botH);
@@ -364,7 +420,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.translate(c.x, c.y);
       ctx.rotate(c.rot);
 
-      // Cauda laranja animada
       ctx.strokeStyle = '#ea580c';
       ctx.lineWidth = 5;
       ctx.lineCap = 'round';
@@ -373,11 +428,9 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.quadraticCurveTo(-24, -4 + Math.sin(t) * 6, -26, -13 + Math.cos(t) * 4);
       ctx.stroke();
 
-      // Orelhas triangulares
       ctx.fillStyle = '#f97316';
       ctx.strokeStyle = '#7c2d12';
       ctx.lineWidth = 2;
-      // Esquerda
       ctx.beginPath();
       ctx.moveTo(-11, -7);
       ctx.lineTo(-14, -21);
@@ -385,7 +438,7 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Direita
+
       ctx.beginPath();
       ctx.moveTo(4, -12);
       ctx.lineTo(12, -22);
@@ -394,7 +447,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.fill();
       ctx.stroke();
 
-      // Interior rosa das orelhas
       ctx.fillStyle = '#fda4af';
       ctx.beginPath();
       ctx.moveTo(-10, -9);
@@ -403,14 +455,12 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.closePath();
       ctx.fill();
 
-      // Cabeça/corpo arredondado laranja
       ctx.fillStyle = '#fb923c';
       ctx.beginPath();
       ctx.ellipse(0, 0, c.r + 3, c.r, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Listras discretas de gato tigrado
       ctx.strokeStyle = '#c2410c';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -418,7 +468,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.moveTo(3, -13); ctx.lineTo(3, -8);
       ctx.stroke();
 
-      // Olhos
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(5, -3, 4.5, 0, Math.PI * 2);
@@ -434,7 +483,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.arc(-3, -3, 2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Focinho rosa e boca
       ctx.fillStyle = '#fb7185';
       ctx.beginPath();
       ctx.moveTo(9, 2);
@@ -443,7 +491,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.closePath();
       ctx.fill();
 
-      // Bigodes
       ctx.strokeStyle = '#fff7ed';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -453,7 +500,6 @@ HTML_GAME = """<!DOCTYPE html>
       ctx.moveTo(-11, 6); ctx.lineTo(-21, 8);
       ctx.stroke();
 
-      // Patinha batendo ao voar
       const pawY = 6 + Math.sin(t * 1.4) * 3;
       ctx.fillStyle = '#fdba74';
       ctx.strokeStyle = '#7c2d12';
