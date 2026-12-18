@@ -1,13 +1,4 @@
-import streamlit as st
-import streamlit.components.v1 as components
-
-st.set_page_config(
-    page_title="Flappy Cat",
-    page_icon="🐱",
-    layout="centered",
-)
-
-HTML_GAME = r"""<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
@@ -178,3 +169,382 @@ HTML_GAME = r"""<!DOCTYPE html>
     const state = {
       mode: 'start',
       score: 0,
+      best: Number(localStorage.getItem(BEST_KEY) || 0),
+      cat: { x: 86, y: 200, vy: 0, r: 15, rot: 0 },
+      pipes: [],
+      clouds: [
+        { x: 40, y: 78, s: 1.0 },
+        { x: 200, y: 122, s: 0.8 },
+        { x: 320, y: 66, s: 1.1 }
+      ],
+      stars: Array.from({ length: 34 }, () => ({
+        x: Math.random() * W,
+        y: Math.random() * (H - GROUND_H - 40),
+        r: 0.8 + Math.random() * 1.6,
+        a: Math.random() * Math.PI * 2
+      })),
+      groundX: 0,
+      spawnTimer: 0
+    };
+
+    const GRAVITY = 980;
+    const JUMP = -320;
+    const PIPE_W = 54;
+
+    function getDifficulty(score) {
+      const level = Math.floor(score / 5) + 1;
+      const biome = BIOMES[Math.min(level - 1, BIOMES.length - 1)];
+      const speed = Math.min(275, 148 + score * 3.4);
+      const gap = Math.max(92, 128 - score * 0.95);
+      const spawnInterval = Math.max(0.88, 222 / speed);
+      return { level, biome, speed, gap, spawnInterval };
+    }
+
+    const hudScore = document.getElementById('hud-score');
+    const hudLevel = document.getElementById('hud-level');
+    const ovStart = document.getElementById('overlay-start');
+    const ovOver = document.getElementById('overlay-over');
+    document.getElementById('start-best').textContent = state.best;
+
+    document.getElementById('btn-sound').onclick = (e) => {
+      e.stopPropagation();
+      soundOn = !soundOn;
+      e.target.textContent = soundOn ? '🔊 ON' : '🔇 OFF';
+    };
+
+    function bumpScoreUI(score) {
+      hudScore.textContent = String(score);
+      const { level, biome } = getDifficulty(score);
+      hudLevel.textContent = `Nv. ${level} • ${biome.name}`;
+      hudScore.classList.remove('bump');
+      void hudScore.offsetWidth;
+      hudScore.classList.add('bump');
+      setTimeout(() => hudScore.classList.remove('bump'), 150);
+    }
+
+    function resetGame() {
+      state.mode = 'play';
+      state.score = 0;
+      state.cat = { x: 86, y: 200, vy: JUMP * 0.55, r: 15, rot: -0.25 };
+      state.pipes = [];
+      state.spawnTimer = 0.2;
+      bumpScoreUI(0);
+      ovStart.classList.add('hidden');
+      ovOver.classList.add('hidden');
+      beep(560, 0.08, 'triangle');
+    }
+
+    function flap() {
+      if (state.mode === 'start' || state.mode === 'over') {
+        resetGame();
+        return;
+      }
+      state.cat.vy = JUMP;
+      beep(680, 0.07, 'sine', 0.05);
+    }
+
+    function gameOver() {
+      if (state.mode === 'over') return;
+      state.mode = 'over';
+      beep(180, 0.22, 'sawtooth', 0.07);
+      if (state.score > state.best) {
+        state.best = state.score;
+        localStorage.setItem(BEST_KEY, String(state.best));
+      }
+      const { level } = getDifficulty(state.score);
+      document.getElementById('over-score').textContent = state.score;
+      document.getElementById('over-level').textContent = String(level);
+      document.getElementById('over-best').textContent = state.best;
+      document.getElementById('start-best').textContent = state.best;
+
+      let medal = 'Continue tentando!';
+      if (state.score >= 30) medal = '🥇 Medalha de Ouro!';
+      else if (state.score >= 15) medal = '🥈 Medalha de Prata!';
+      else if (state.score >= 5) medal = '🥉 Medalha de Bronze!';
+      document.getElementById('over-medal').textContent = medal;
+      ovOver.classList.remove('hidden');
+    }
+
+    function spawnPipe(gap) {
+      const minTop = 58;
+      const maxTop = H - GROUND_H - gap - 52;
+      const topH = minTop + Math.random() * Math.max(12, maxTop - minTop);
+      state.pipes.push({ x: W + 10, topH, gap, scored: false });
+    }
+
+    function update(dt) {
+      const diff = getDifficulty(state.score);
+
+      for (const c of state.clouds) {
+        c.x -= (22 + diff.level * 3) * c.s * dt;
+        if (c.x < -70) c.x = W + 50;
+      }
+
+      if (state.mode !== 'play') {
+        if (state.mode === 'start') {
+          state.cat.y = 200 + Math.sin(performance.now() * 0.005) * 8;
+        }
+        return;
+      }
+
+      state.groundX = (state.groundX - diff.speed * dt) % 24;
+
+      state.cat.vy += GRAVITY * dt;
+      state.cat.y += state.cat.vy * dt;
+      state.cat.rot = Math.max(-0.45, Math.min(1.15, state.cat.vy / 400));
+
+      if (state.cat.y - state.cat.r < 0) {
+        state.cat.y = state.cat.r;
+        state.cat.vy = 0;
+      }
+      if (state.cat.y + state.cat.r >= H - GROUND_H) {
+        state.cat.y = H - GROUND_H - state.cat.r;
+        gameOver();
+        return;
+      }
+
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        spawnPipe(diff.gap);
+        state.spawnTimer = diff.spawnInterval;
+      }
+
+      for (let i = state.pipes.length - 1; i >= 0; i--) {
+        const p = state.pipes[i];
+        p.x -= diff.speed * dt;
+
+        if (!p.scored && p.x + PIPE_W * 0.5 < state.cat.x) {
+          p.scored = true;
+          state.score += 1;
+          const prevLevel = diff.level;
+          const nextDiff = getDifficulty(state.score);
+          bumpScoreUI(state.score);
+          if (nextDiff.level > prevLevel) {
+            beep(1046, 0.14, 'triangle', 0.07);
+          } else {
+            beep(880, 0.09, 'triangle', 0.06);
+          }
+        }
+
+        const bx = state.cat.x, by = state.cat.y, br = state.cat.r - 2;
+        if (bx + br > p.x && bx - br < p.x + PIPE_W) {
+          if (by - br < p.topH || by + br > p.topH + p.gap) {
+            gameOver();
+            return;
+          }
+        }
+
+        if (p.x + PIPE_W < -20) state.pipes.splice(i, 1);
+      }
+    }
+
+    function drawSky() {
+      const { biome } = getDifficulty(state.score);
+      const grad = ctx.createLinearGradient(0, 0, 0, H - GROUND_H);
+      grad.addColorStop(0, biome.skyTop);
+      grad.addColorStop(1, biome.skyBot);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H - GROUND_H);
+
+      if (biome.stars) {
+        const t = performance.now() * 0.004;
+        for (const s of state.stars) {
+          const alpha = 0.45 + 0.55 * Math.sin(t + s.a);
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.fillStyle = biome.orb;
+      ctx.beginPath();
+      ctx.arc(W - 58, 76, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = biome.cloud;
+      for (const c of state.clouds) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 16 * c.s, 0, Math.PI * 2);
+        ctx.arc(c.x + 15 * c.s, c.y - 6 * c.s, 20 * c.s, 0, Math.PI * 2);
+        ctx.arc(c.x + 32 * c.s, c.y, 15 * c.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawPipes() {
+      const { biome } = getDifficulty(state.score);
+      for (const p of state.pipes) {
+        const g = ctx.createLinearGradient(p.x, 0, p.x + PIPE_W, 0);
+        g.addColorStop(0, biome.pipeA);
+        g.addColorStop(0.35, biome.pipeB);
+        g.addColorStop(1, biome.pipeC);
+
+        ctx.fillStyle = g;
+        ctx.fillRect(p.x, 0, PIPE_W, p.topH);
+        ctx.fillRect(p.x - 4, p.topH - 20, PIPE_W + 8, 20);
+        ctx.strokeStyle = biome.stroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(p.x, 0, PIPE_W, p.topH);
+        ctx.strokeRect(p.x - 4, p.topH - 20, PIPE_W + 8, 20);
+
+        const botY = p.topH + p.gap;
+        const botH = H - GROUND_H - botY;
+        ctx.fillStyle = g;
+        ctx.fillRect(p.x, botY, PIPE_W, botH);
+        ctx.fillRect(p.x - 4, botY, PIPE_W + 8, 20);
+        ctx.strokeRect(p.x, botY, PIPE_W, botH);
+        ctx.strokeRect(p.x - 4, botY, PIPE_W + 8, 20);
+      }
+    }
+
+    function drawGround() {
+      const { biome } = getDifficulty(state.score);
+      const gy = H - GROUND_H;
+      ctx.fillStyle = biome.ground;
+      ctx.fillRect(0, gy, W, GROUND_H);
+
+      ctx.fillStyle = biome.grass;
+      ctx.fillRect(0, gy, W, 16);
+
+      ctx.fillStyle = biome.grassDark;
+      for (let x = state.groundX; x < W + 24; x += 24) {
+        ctx.fillRect(x, gy + 4, 12, 8);
+      }
+      ctx.strokeStyle = biome.stroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+      ctx.stroke();
+    }
+
+    function drawOrangeCat() {
+      const c = state.cat;
+      const t = performance.now() * 0.012;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-13, 2);
+      ctx.quadraticCurveTo(-24, -4 + Math.sin(t) * 6, -26, -13 + Math.cos(t) * 4);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-11, -7);
+      ctx.lineTo(-14, -21);
+      ctx.lineTo(-2, -13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(4, -12);
+      ctx.lineTo(12, -22);
+      ctx.lineTo(13, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fda4af';
+      ctx.beginPath();
+      ctx.moveTo(-10, -9);
+      ctx.lineTo(-12, -17);
+      ctx.lineTo(-5, -13);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, c.r + 3, c.r, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#c2410c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-3, -13); ctx.lineTo(-3, -8);
+      ctx.moveTo(3, -13); ctx.lineTo(3, -8);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(5, -3, 4.5, 0, Math.PI * 2);
+      ctx.arc(-4, -3, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#431407';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(6.5, -3, 2.2, 0, Math.PI * 2);
+      ctx.arc(-3, -3, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.moveTo(9, 2);
+      ctx.lineTo(14, 3);
+      ctx.lineTo(11, 6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#fff7ed';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(10, 4); ctx.lineTo(22, 1);
+      ctx.moveTo(10, 6); ctx.lineTo(22, 8);
+      ctx.moveTo(-11, 4); ctx.lineTo(-21, 2);
+      ctx.moveTo(-11, 6); ctx.lineTo(-21, 8);
+      ctx.stroke();
+
+      const pawY = 6 + Math.sin(t * 1.4) * 3;
+      ctx.fillStyle = '#fdba74';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(-2, pawY, 6, 4, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function draw() {
+      drawSky();
+      drawPipes();
+      drawGround();
+      drawOrangeCat();
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('btn-start').onclick = (e) => { e.stopPropagation(); resetGame(); };
+    document.getElementById('btn-restart').onclick = (e) => { e.stopPropagation(); resetGame(); };
+    canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); flap(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        flap();
+      }
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
