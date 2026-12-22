@@ -1,155 +1,235 @@
+import random
 import streamlit as st
-import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Candy Crush Saga — Web",
-    page_icon="🍬",
+    page_title="Joias do Universo — Match-3",
+    page_icon="💎",
     layout="centered",
 )
 
-GAME_HTML = (
-    "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'/>"
-    "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>"
-    "<title>Candy Crush Saga</title><style>"
-    "*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-tap-highlight-color:transparent}"
-    "html,body{width:100%;min-height:100%;background:radial-gradient(circle at top,#3b1d6e,#160b29 70%);"
-    "color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;"
-    "display:flex;align-items:center;justify-content:center;padding:12px}"
-    ".shell{width:100%;max-width:460px;background:rgba(28,13,54,.92);border:2px solid rgba(255,255,255,.16);"
-    "border-radius:24px;padding:14px;box-shadow:0 24px 60px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:12px}"
-    ".hud{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}"
-    ".box{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:8px;text-align:center}"
-    ".box span{display:block;font-size:.66rem;text-transform:uppercase;letter-spacing:.6px;color:#f5d0fe}"
-    ".box strong{font-size:1.15rem;font-weight:900}"
-    ".bar-wrap{height:12px;background:rgba(0,0,0,.35);border-radius:999px;overflow:hidden;border:1px solid rgba(255,255,255,.14)}"
-    ".bar{height:100%;width:0%;background:linear-gradient(90deg,#ec4899,#facc15,#38bdf8);transition:width .25s ease}"
-    ".board-wrap{position:relative;aspect-ratio:1/1;background:rgba(12,6,24,.75);border-radius:18px;padding:8px;"
-    "border:2px solid rgba(244,114,182,.35)}"
-    ".board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);gap:5px;width:100%;height:100%}"
-    ".cell{position:relative;border-radius:12px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;"
-    "cursor:pointer;touch-action:none;transition:transform .14s ease,box-shadow .14s ease}"
-    ".cell.sel{transform:scale(1.08);box-shadow:0 0 0 3px #fef08a,0 0 18px rgba(254,240,138,.7);z-index:3}"
-    ".cell.hint{animation:pulse .85s infinite alternate}"
-    "@keyframes pulse{from{box-shadow:0 0 0 2px rgba(255,255,255,.4)}to{box-shadow:0 0 0 4px #38bdf8,0 0 16px #38bdf8}}"
-    ".candy{width:78%;height:78%;border-radius:50%;display:flex;align-items:center;justify-content:center;"
-    "font-size:clamp(18px,5.2vw,28px);font-weight:900;position:relative;pointer-events:none;"
-    "box-shadow:inset 0 -5px 8px rgba(0,0,0,.28),inset 0 5px 8px rgba(255,255,255,.45),0 4px 10px rgba(0,0,0,.35)}"
-    ".c0{background:radial-gradient(circle at 30% 25%,#fda4af,#e11d48)}"
-    ".c1{background:radial-gradient(circle at 30% 25%,#fde047,#ea580c)}"
-    ".c2{background:radial-gradient(circle at 30% 25%,#86efac,#16a34a)}"
-    ".c3{background:radial-gradient(circle at 30% 25%,#7dd3fc,#2563eb)}"
-    ".c4{background:radial-gradient(circle at 30% 25%,#d8b4fe,#7e22ce)}"
-    ".c5{background:radial-gradient(circle at 30% 25%,#f9a8d4,#db2777)}"
-    ".sp-line::after{content:'';position:absolute;inset:12%;border-top:3px solid rgba(255,255,255,.92);"
-    "border-bottom:3px solid rgba(255,255,255,.92);border-radius:4px}"
-    ".sp-bomb{background:conic-gradient(#f43f5e,#f59e0b,#10b981,#3b82f6,#a855f7,#f43f5e)!important}"
-    ".actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}"
-    ".btn{border:none;border-radius:12px;padding:10px 8px;font-weight:800;font-size:.82rem;cursor:pointer;"
-    "background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.16)}"
-    ".btn.go{background:linear-gradient(135deg,#ec4899,#f43f5e);border:none}"
-    ".btn:active{transform:scale(.97)}"
-    ".modal{position:fixed;inset:0;background:rgba(10,5,20,.78);display:none;align-items:center;justify-content:center;padding:20px;z-index:40}"
-    ".modal.open{display:flex}"
-    ".card{width:100%;max-width:340px;background:#241142;border:2px solid #f472b6;border-radius:20px;padding:22px;text-align:center;display:flex;flex-direction:column;gap:12px}"
-    ".card h2{font-size:1.5rem;color:#fbcfe8}.card p{font-size:.92rem;color:#f3e8ff}"
-    "</style></head><body>"
-    "<div class='shell'>"
-    "<div class='hud'>"
-    "<div class='box'><span>Fase</span><strong id='h-lvl'>1</strong></div>"
-    "<div class='box'><span>Pontos</span><strong id='h-pts'>0</strong></div>"
-    "<div class='box'><span>Meta</span><strong id='h-goal'>1000</strong></div>"
-    "<div class='box'><span>Movs</span><strong id='h-mov'>22</strong></div>"
-    "</div>"
-    "<div class='bar-wrap'><div id='bar' class='bar'></div></div>"
-    "<div class='board-wrap'><div id='board' class='board'></div></div>"
-    "<div class='actions'>"
-    "<button class='btn' onclick='showHint()'>💡 Dica</button>"
-    "<button class='btn' onclick='shuffleBoard()'>🔀 Embaralhar</button>"
-    "<button class='btn' id='btn-snd' onclick='toggleSound()'>🔊 Som</button>"
-    "<button class='btn go' onclick='restartLevel()'>↻ Reiniciar</button>"
-    "</div>"
-    "<div style='display:flex;justify-content:space-between;font-size:.78rem;color:#e9d5ff;padding:0 4px'>"
-    "<span id='h-combo'>Combo: 1x</span><span id='h-best'>Recorde: 0</span></div>"
-    "</div>"
-    "<div id='modal' class='modal'><div class='card'><h2 id='m-title'>Fase Concluída!</h2><p id='m-desc'></p>"
-    "<button id='m-btn' class='btn go' onclick='modalAction()'>Próxima Fase</button></div></div>"
-    "<script>"
-    "const N=8,TYPES=6,BEST_KEY='candy_saga_best_v1';"
-    "const ICONS=['🍓','🍊','🍏','🫐','🍇','🍬'];"
-    "let grid=[],sel=null,busy=false,level=1,score=0,moves=22,goal=1000,combo=0,soundOn=true,actx=null,drag=null,modalMode='next';"
-    "let best=Number(localStorage.getItem(BEST_KEY)||0);"
-    "function beep(f,d=.08,t='sine',v=.05){if(!soundOn)return;try{if(!actx&&(window.AudioContext||window.webkitAudioContext))actx=new(window.AudioContext||window.webkitAudioContext)();if(!actx)return;if(actx.state==='suspended')actx.resume().catch(()=>{});const o=actx.createOscillator(),g=actx.createGain();o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}"
-    "function rndType(){return Math.floor(Math.random()*TYPES)}"
-    "function makeCandy(type,special=null){return{type,special}}"
-    "function setupLevel(lvl){level=lvl;score=0;moves=Math.max(14,24-lvl);goal=900+(lvl-1)*650;combo=0;sel=null;busy=false;drag=null;"
-    "let guard=0;"
-    "do{grid=Array.from({length:N},()=>Array.from({length:N},()=>makeCandy(rndType())));guard++}while(guard<80&&(findMatches().length>0||!findValidMove()));"
-    "updateHud();render()}"
-    "function updateHud(){document.getElementById('h-lvl').textContent=level;document.getElementById('h-pts').textContent=score;"
-    "document.getElementById('h-goal').textContent=goal;document.getElementById('h-mov').textContent=moves;"
-    "document.getElementById('h-combo').textContent='Combo: '+Math.max(1,combo)+'x';"
-    "if(score>best){best=score;try{localStorage.setItem(BEST_KEY,String(best))}catch(e){}}"
-    "document.getElementById('h-best').textContent='Recorde: '+best;"
-    "document.getElementById('bar').style.width=Math.min(100,(score/goal)*100)+'%'}"
-    "function render(hintPair=null){const el=document.getElementById('board');el.innerHTML='';"
-    "for(let r=0;r<N;r++)for(let c=0;c<N;c++){const cell=document.createElement('div');cell.className='cell';"
-    "if(sel&&sel.r===r&&sel.c===c)cell.classList.add('sel');"
-    "if(hintPair&&((hintPair[0].r===r&&hintPair[0].c===c)||(hintPair[1].r===r&&hintPair[1].c===c)))cell.classList.add('hint');"
-    "const item=grid[r][c];if(item){const d=document.createElement('div');d.className='candy c'+item.type;"
-    "if(item.special==='line')d.classList.add('sp-line');if(item.special==='bomb')d.classList.add('sp-bomb');"
-    "d.textContent=item.special==='bomb'?'💣':ICONS[item.type];cell.appendChild(d)}"
-    "cell.onpointerdown=e=>{if(busy)return;e.preventDefault();drag={r,c,x:e.clientX,y:e.clientY,swapped:false}};"
-    "cell.onpointermove=e=>{if(!drag||busy||drag.swapped)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;"
-    "if(Math.hypot(dx,dy)>24){const nr=drag.r+(Math.abs(dy)>Math.abs(dx)?(dy>0?1:-1):0);"
-    "const nc=drag.c+(Math.abs(dx)>=Math.abs(dy)?(dx>0?1:-1):0);const a={r:drag.r,c:drag.c};drag.swapped=true;"
-    "if(nr>=0&&nr<N&&nc>=0&&nc<N){sel=null;trySwap(a,{r:nr,c:nc})}}};"
-    "cell.onpointerup=()=>{if(!drag)return;const wasSwapped=drag.swapped;const origin={r:drag.r,c:drag.c};drag=null;"
-    "if(!wasSwapped&&!busy)onCellClick(origin.r,origin.c)};"
-    "el.appendChild(cell)}}"
-    "function onCellClick(r,c){if(busy)return;if(!sel){sel={r,c};render();return}"
-    "if(sel.r===r&&sel.c===c){sel=null;render();return}"
-    "if(Math.abs(sel.r-r)+Math.abs(sel.c-c)===1){const a=sel;sel=null;trySwap(a,{r,c})}else{sel={r,c};render()}}"
-    "function swapCells(a,b){const tmp=grid[a.r][a.c];grid[a.r][a.c]=grid[b.r][b.c];grid[b.r][b.c]=tmp}"
-    "async function trySwap(a,b){busy=true;swapCells(a,b);render();await sleep(130);"
-    "const ca=grid[a.r][a.c],cb=grid[b.r][b.c];"
-    "if((ca&&ca.special==='bomb')||(cb&&cb.special==='bomb')){moves--;combo=1;"
-    "const bombPos=(ca&&ca.special==='bomb')?a:b;const other=(ca&&ca.special==='bomb')?cb:ca;"
-    "await detonateBomb(bombPos,other);await resolveCascades();finishTurn();return}"
-    "const matches=findMatches();if(!matches.length){swapCells(a,b);beep(210,.12,'sawtooth',.04);render();busy=false;return}"
-    "moves--;combo=0;await resolveCascades();finishTurn()}"
-    "function findMatches(){const groups=[];"
-    "for(let r=0;r<N;r++){let c=0;while(c<N){const t=grid[r][c]?.type;let k=1;while(c+k<N&&grid[r][c+k]?.type===t)k++;if(t!==undefined&&k>=3){const cells=[];for(let i=0;i<k;i++)cells.push({r,c:c+i});groups.push({cells,dir:'h'})}c+=k}}"
-    "for(let c=0;c<N;c++){let r=0;while(r<N){const t=grid[r][c]?.type;let k=1;while(r+k<N&&grid[r+k][c]?.type===t)k++;if(t!==undefined&&k>=3){const cells=[];for(let i=0;i<k;i++)cells.push({r:r+i,c});groups.push({cells,dir:'v'})}r+=k}}"
-    "return groups}"
-    "async function detonateBomb(bombPos,other){const targetType=other?other.type:rndType();const toClear=new Set([bombPos.r+','+bombPos.c]);"
-    "for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(grid[r][c]?.type===targetType)toClear.add(r+','+c);"
-    "score+=toClear.size*90;beep(780,.2,'triangle',.07);clearSet(toClear);updateHud();render();await sleep(180);dropAndFill();updateHud();render();await sleep(140)}"
-    "function clearSet(set){for(const key of set){const[r,c]=key.split(',').map(Number);grid[r][c]=null}}"
-    "async function resolveCascades(){while(true){const groups=findMatches();if(!groups.length)break;combo++;"
-    "const toClear=new Set();const spawns=[];"
-    "for(const g of groups){if(g.cells.length>=5){const p=g.cells[2];spawns.push({r:p.r,c:p.c,type:grid[p.r][p.c].type,special:'bomb'})}"
-    "else if(g.cells.length===4){const p=g.cells[1];spawns.push({r:p.r,c:p.c,type:grid[p.r][p.c].type,special:'line'})}"
-    "for(const p of g.cells){const cur=grid[p.r][p.c];if(cur?.special==='line'){if(g.dir==='h'){for(let r=0;r<N;r++)toClear.add(r+','+p.c)}else{for(let c=0;c<N;c++)toClear.add(p.r+','+c)}}toClear.add(p.r+','+p.c)}}"
-    "score+=toClear.size*50*combo;beep(420+combo*90,.11,'triangle',.055);clearSet(toClear);"
-    "for(const sp of spawns)grid[sp.r][sp.c]=makeCandy(sp.type,sp.special);updateHud();render();await sleep(170);dropAndFill();updateHud();render();await sleep(140)}}"
-    "function dropAndFill(){for(let c=0;c<N;c++){let write=N-1;for(let r=N-1;r>=0;r--){ifgrid[r][c][c]=grid[r][c];if(write!==r)grid[r][c]=null;write--}}"
-    "for(let r=write;r>=0;r--)grid[r][c]=makeCandy(rndType())}}"
-    "function findValidMove(){for(let r=0;r<N;r++)for(let c=0;c<N;c++){"
-    "for(const[dr,dc]of[[0,1],[1,0]]){const nr=r+dr,nc=c+dc;if(nr<N&&nc<N){swapCells({r,c},{r:nr,c:nc});const ok=findMatches().length>0;swapCells({r,c},{r:nr,c:nc});if(ok)return[{r,c},{r:nr,c:nc}]}}}return null}"
-    "function showHint(){if(busy)return;const pair=findValidMove();if(!pair){shuffleBoard();return}render(pair);beep(660,.08)}"
-    "function shuffleBoard(){if(busy)return;for(let i=0;i<140;i++){const a={r:Math.floor(Math.random()*N),c:Math.floor(Math.random()*N)},b={r:Math.floor(Math.random()*N),c:Math.floor(Math.random()*N)};swapCells(a,b)}sel=null;render()}"
-    "function toggleSound(){soundOn=!soundOn;document.getElementById('btn-snd').textContent=soundOn?'🔊 Som':'🔇 Mudo'}"
-    "function restartLevel(){closeModal();setupLevel(level)}"
-    "function finishTurn(){updateHud();if(score>=goal){modalMode='next';openModal('Fase '+level+' Concluída!','Você fez '+score+' pontos. Próxima fase!','Próxima Fase');return}"
-    "if(moves<=0){modalMode='retry';openModal('Sem Movimentos','Você fez '+score+' de '+goal+' pontos.','Tentar Novamente');return}"
-    "if(!findValidMove())shuffleBoard();busy=false}"
-    "function openModal(t,d,b){document.getElementById('m-title').textContent=t;document.getElementById('m-desc').textContent=d;document.getElementById('m-btn').textContent=b;document.getElementById('modal').classList.add('open')}"
-    "function closeModal(){document.getElementById('modal').classList.remove('open')}"
-    "function modalAction(){closeModal();busy=false;if(modalMode==='next')setupLevel(level+1);else setupLevel(level)}"
-    "function sleep(ms){return new Promise(r=>setTimeout(r,ms))}"
-    "window.addEventListener('pointerup',()=>{if(drag)drag=null});"
-    "setupLevel(1);"
-    "</script></body></html>"
-)
+ROWS = 8
+COLS = 8
+GEMS = ["💎", "🍓", "🍊", "🍋", "🍇", "🍀"]
 
-components.html(GAME_HTML, height=710, scrolling=False)
+
+def new_board():
+    board = [[random.choice(GEMS) for _ in range(COLS)] for _ in range(ROWS)]
+    # Evita combinações prontas na abertura
+    for r in range(ROWS):
+        for c in range(COLS):
+            forbidden = set()
+            if c >= 2 and board[r][c - 1] == board[r][c - 2]:
+                forbidden.add(board[r][c - 1])
+            if r >= 2 and board[r - 1][c] == board[r - 2][c]:
+                forbidden.add(board[r - 1][c])
+            options = [g for g in GEMS if g not in forbidden]
+            if options:
+                board[r][c] = random.choice(options)
+    if not find_hint(board):
+        board[0][0] = board[0][2] = "💎"
+        board[0][1] = "🍓"
+    return board
+
+
+def find_matches(board):
+    matched = set()
+    for r in range(ROWS):
+        run = 1
+        for c in range(1, COLS + 1):
+            if c < COLS and board[r][c] == board[r][c - 1] and board[r][c] is not None:
+                run += 1
+            else:
+                if run >= 3:
+                    for k in range(c - run, c):
+                        matched.add((r, k))
+                run = 1
+
+    for c in range(COLS):
+        run = 1
+        for r in range(1, ROWS + 1):
+            if r < ROWS and board[r][c] == board[r - 1][c] and board[r][c] is not None:
+                run += 1
+            else:
+                if run >= 3:
+                    for k in range(r - run, r):
+                        matched.add((k, c))
+                run = 1
+    return matched
+
+
+def apply_gravity(board):
+    for c in range(COLS):
+        stack = [board[r][c] for r in range(ROWS) if board[r][c] is not None]
+        missing = ROWS - len(stack)
+        new_col = [random.choice(GEMS) for _ in range(missing)] + stack
+        for r in range(ROWS):
+            board[r][c] = new_col[r]
+
+
+def resolve_cascades(board):
+    total_cleared = 0
+    combo = 0
+    points = 0
+    while True:
+        matches = find_matches(board)
+        if not matches:
+            break
+        combo += 1
+        total_cleared += len(matches)
+        points += len(matches) * 50 * combo
+        for r, c in matches:
+            board[r][c] = None
+        apply_gravity(board)
+    return total_cleared, points, combo
+
+
+def swap(board, a, b):
+    r1, c1 = a
+    r2, c2 = b
+    board[r1][c1], board[r2][c2] = board[r2][c2], board[r1][c1]
+
+
+def find_hint(board):
+    for r in range(ROWS):
+        for c in range(COLS):
+            if c + 1 < COLS:
+                swap(board, (r, c), (r, c + 1))
+                ok = bool(find_matches(board))
+                swap(board, (r, c), (r, c + 1))
+                if ok:
+                    return ((r, c), (r, c + 1))
+            if r + 1 < ROWS:
+                swap(board, (r, c), (r + 1, c))
+                ok = bool(find_matches(board))
+                swap(board, (r, c), (r + 1, c))
+                if ok:
+                    return ((r, c), (r + 1, c))
+    return None
+
+
+def start_level(lvl):
+    st.session_state.game = {
+        "level": lvl,
+        "score": 0,
+        "goal": 700 + (lvl - 1) * 500,
+        "moves": max(14, 24 - lvl),
+        "board": new_board(),
+        "selected": None,
+        "hint": None,
+        "last_combo": 0,
+        "msg": f"Fase {lvl}: clique em duas gemas vizinhas para combinar 3+.",
+        "status": "playing",  # playing | won | lost
+    }
+
+
+if "game" not in st.session_state:
+    start_level(1)
+
+g = st.session_state.game
+
+st.title("💎 Joias do Universo")
+
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Fase", g["level"])
+c2.metric("Pontos", g["score"])
+c3.metric("Meta", g["goal"])
+c4.metric("Movimentos", g["moves"])
+
+progress = min(1.0, g["score"] / max(1, g["goal"]))
+st.progress(progress)
+
+a1, a2, a3 = st.columns(3)
+if a1.button("💡 Dica", use_container_width=True, disabled=g["status"] != "playing"):
+    hint = find_hint(g["board"])
+    if hint:
+        g["hint"] = set(hint)
+        p1, p2 = hint
+        g["msg"] = f"Dica: troque ({p1[0] + 1},{p1[1] + 1}) com ({p2[0] + 1},{p2[1] + 1})."
+    else:
+        random.shuffle(g["board"])
+        apply_gravity(g["board"])
+        g["msg"] = "Sem jogadas: tabuleiro embaralhado."
+    st.rerun()
+
+if a2.button("🔀 Embaralhar", use_container_width=True, disabled=g["status"] != "playing"):
+    flat = [cell for row in g["board"] for cell in row]
+    random.shuffle(flat)
+    g["board"] = [flat[i * COLS : (i + 1) * COLS] for i in range(ROWS)]
+    resolve_cascades(g["board"])
+    g["selected"] = None
+    g["hint"] = None
+    g["msg"] = "Tabuleiro embaralhado."
+    st.rerun()
+
+if a3.button("↻ Reiniciar Fase", use_container_width=True):
+    start_level(g["level"])
+    st.rerun()
+
+st.info(g["msg"])
+
+if g["status"] == "won":
+    st.success(f"Fase {g['level']} concluída com {g['score']} pontos!")
+    if st.button("➡️ Próxima Fase", type="primary", use_container_width=True):
+        start_level(g["level"] + 1)
+        st.rerun()
+elif g["status"] == "lost":
+    st.error(f"Movimentos esgotados ({g['score']}/{g['goal']} pontos).")
+    if st.button("🔁 Tentar Novamente", type="primary", use_container_width=True):
+        start_level(g["level"])
+        st.rerun()
+
+hint_set = g["hint"] or set()
+selected = g["selected"]
+
+for r in range(ROWS):
+    cols = st.columns(COLS, gap="small")
+    for c in range(COLS):
+        gem = g["board"][r][c]
+        is_sel = selected == (r, c)
+        is_hint = (r, c) in hint_set
+        prefix = "🟨" if is_sel else ("🔵" if is_hint else "")
+        label = f"{prefix}{gem}" if prefix else gem
+
+        with cols[c]:
+            if st.button(
+                label,
+                key=f"cell_{r}_{c}",
+                use_container_width=True,
+                disabled=g["status"] != "playing",
+            ):
+                if selected is None:
+                    g["selected"] = (r, c)
+                    g["msg"] = "Agora clique em uma gema vizinha."
+                elif selected == (r, c):
+                    g["selected"] = None
+                    g["msg"] = "Seleção cancelada."
+                else:
+                    r1, c1 = selected
+                    if abs(r1 - r) + abs(c1 - c) == 1:
+                        swap(g["board"], (r1, c1), (r, c))
+                        if find_matches(g["board"]):
+                            cleared, pts, combo = resolve_cascades(g["board"])
+                            g["score"] += pts
+                            g["moves"] -= 1
+                            g["last_combo"] = combo
+                            g["selected"] = None
+                            g["hint"] = None
+                            g["msg"] = f"+{pts} pts ({cleared} gemas, combo {combo}x)."
+
+                            if g["score"] >= g["goal"]:
+                                g["status"] = "won"
+                            elif g["moves"] <= 0:
+                                g["status"] = "lost"
+                            elif not find_hint(g["board"]):
+                                flat = [x for row in g["board"] for x in row]
+                                random.shuffle(flat)
+                                g["board"] = [flat[i * COLS : (i + 1) * COLS] for i in range(ROWS)]
+                                g["msg"] += " Sem jogadas: tabuleiro embaralhado."
+                        else:
+                            swap(g["board"], (r1, c1), (r, c))
+                            g["selected"] = (r, c)
+                            g["msg"] = "Essa troca não forma combinação de 3+."
+                    else:
+                        g["selected"] = (r, c)
+                        g["msg"] = "Selecione uma gema vizinha (cima, baixo, esquerda ou direita)."
+                st.rerun()
