@@ -2,363 +2,265 @@ import random
 import streamlit as st
 
 st.set_page_config(
-    page_title="Joias do Universo",
-    page_icon="💎",
+    page_title="Ashenmere ASCII",
+    page_icon="⚔️",
     layout="centered",
 )
 
-ROWS = 8
-COLS = 8
-GEMS = ["💎", "🍓", "🍊", "🍋", "🍇", "🍀"]
+MAP_W = 19
+MAP_H = 11
 
-st.markdown(
-    """
-    <style>
-    .block-container {
-        max-width: 680px !important;
-        padding-top: 1.4rem !important;
-        padding-bottom: 2rem !important;
-    }
-    .hero-banner {
-        background: linear-gradient(135deg, #3b1d6e 0%, #701a75 55%, #be185d 100%);
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        border-radius: 18px;
-        padding: 14px 18px;
-        margin-bottom: 12px;
-        color: #fff;
-        box-shadow: 0 12px 28px rgba(24, 9, 53, 0.35);
-    }
-    .hero-banner h1 {
-        margin: 0;
-        font-size: 1.55rem;
-        line-height: 1.2;
-    }
-    .hero-banner p {
-        margin: 4px 0 0;
-        font-size: 0.88rem;
-        color: #fce7f3;
-    }
-    div[data-testid="stHorizontalBlock"] button {
-        height: 54px !important;
-        font-size: 1.25rem !important;
-        font-weight: 800 !important;
-        border-radius: 12px !important;
-        border: 1px solid rgba(255, 255, 255, 0.16) !important;
-        transition: transform 0.08s ease, box-shadow 0.12s ease !important;
-    }
-    div[data-testid="stHorizontalBlock"] button:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 6px 14px rgba(0, 0, 0, 0.22);
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+TEMPLATES = [
+    [
+        "###################",
+        "#..@.....#......>.#",
+        "#..###...#..M.....#",
+        "#........#........#",
+        "#....!....####....#",
+        "#.................#",
+        "#..####...#...$...#",
+        "#.....#...#.......#",
+        "#..M..#...###.###.#",
+        "#.................#",
+        "###################",
+    ],
+    [
+        "###################",
+        "#@.......#......>.#",
+        "#..###...#..M.....#",
+        "#..#.....#........#",
+        "#..#..$..###..!###",
+        "#.................#",
+        "#..###...M...###..#",
+        "#....#.......#....#",
+        "#....###...###..M.#",
+        "#.................#",
+        "###################",
+    ],
+    [
+        "###################",
+        "#@..#.....$.....>.#",
+        "#...#..####..#....#",
+        "#...#........#..M.#",
+        "#..###..M..###....#",
+        "#.................#",
+        "#..#..####..#..!..#",
+        "#..#.....#........#",
+        "#..M.....#..###...#",
+        "#........$........#",
+        "###################",
+    ],
+]
 
-
-def find_match_groups(board):
-    groups = []
-    for r in range(ROWS):
-        c = 0
-        while c < COLS:
-            gem = board[r][c]
-            if gem is None:
-                c += 1
-                continue
-            end = c + 1
-            while end < COLS and board[r][end] == gem:
-                end += 1
-            length = end - c
-            if length >= 3:
-                groups.append({"cells": {(r, k) for k in range(c, end)}, "dir": "h", "len": length})
-            c = end
-    for c in range(COLS):
-        r = 0
-        while r < ROWS:
-            gem = board[r][c]
-            if gem is None:
-                r += 1
-                continue
-            end = r + 1
-            while end < ROWS and board[end][c] == gem:
-                end += 1
-            length = end - r
-            if length >= 3:
-                groups.append({"cells": {(k, c) for k in range(r, end)}, "dir": "v", "len": length})
-            r = end
-    return groups
+WALLS = {"#"}
 
 
-def has_matches(board):
-    return len(find_match_groups(board)) > 0
+def make_run_state(floor=1, hp=24, max_hp=24, atk=6, gold=0, potions=1, kills=0):
+    tpl = TEMPLATES[(floor - 1) % len(TEMPLATES)]
+    grid = []
+    enemies = {}
+    player = [1, 1]
 
+    for y, row in enumerate(tpl):
+        line = []
+        for x, ch in enumerate(row):
+            if ch == "@":
+                player = [x, y]
+                line.append(".")
+            elif ch == "M":
+                line.append(".")
+                enemies[(x, y)] = {
+                    "name": "Goblin das Cinzas" if floor % 2 else "Espectro",
+                    "hp": 8 + floor * 4,
+                    "atk": 2 + floor,
+                    "xp_gold": 12 + floor * 6,
+                }
+            else:
+                line.append(ch)
+        grid.append(line)
 
-def swap_cells(board, a, b):
-    r1, c1 = a
-    r2, c2 = b
-    board[r1][c1], board[r2][c2] = board[r2][c2], board[r1][c1]
-
-
-def find_hint(board):
-    for r in range(ROWS):
-        for c in range(COLS):
-            if c + 1 < COLS:
-                swap_cells(board, (r, c), (r, c + 1))
-                ok = has_matches(board)
-                swap_cells(board, (r, c), (r, c + 1))
-                if ok:
-                    return ((r, c), (r, c + 1))
-            if r + 1 < ROWS:
-                swap_cells(board, (r, c), (r + 1, c))
-                ok = has_matches(board)
-                swap_cells(board, (r, c), (r + 1, c))
-                if ok:
-                    return ((r, c), (r + 1, c))
-    return None
-
-
-def apply_gravity(board):
-    for c in range(COLS):
-        remaining = [board[r][c] for r in range(ROWS) if board[r][c] is not None]
-        missing = ROWS - len(remaining)
-        new_col = [random.choice(GEMS) for _ in range(missing)] + remaining
-        for r in range(ROWS):
-            board[r][c] = new_col[r]
-
-
-def ensure_playable_board(board):
-    if find_hint(board) is not None:
-        return
-    flat = [cell for row in board for cell in row if cell is not None]
-    for _ in range(60):
-        random.shuffle(flat)
-        candidate = [flat[i * COLS : (i + 1) * COLS] for i in range(ROWS)]
-        if not has_matches(candidate) and find_hint(candidate) is not None:
-            for r in range(ROWS):
-                board[r] = candidate[r]
-            return
-    board[0][0] = "💎"
-    board[0][1] = "🍓"
-    board[0][2] = "💎"
-    board[1][1] = "💎"
-    board[2][1] = "💎"
-
-
-def create_board():
-    for _ in range(100):
-        board = [[random.choice(GEMS) for _ in range(COLS)] for _ in range(ROWS)]
-        for r in range(ROWS):
-            for c in range(COLS):
-                forbidden = set()
-                if c >= 2 and board[r][c - 1] == board[r][c - 2]:
-                    forbidden.add(board[r][c - 1])
-                if r >= 2 and board[r - 1][c] == board[r - 2][c]:
-                    forbidden.add(board[r - 1][c])
-                choices = [g for g in GEMS if g not in forbidden]
-                board[r][c] = random.choice(choices or GEMS)
-        if not has_matches(board) and find_hint(board) is not None:
-            return board
-    board = [[random.choice(GEMS) for _ in range(COLS)] for _ in range(ROWS)]
-    ensure_playable_board(board)
-    return board
-
-
-def resolve_board_matches(board, initial_swap=None):
-    total_cleared = 0
-    total_points = 0
-    combo = 0
-    bonus_notes = []
-    while True:
-        groups = find_match_groups(board)
-        if not groups:
-            break
-        combo += 1
-        to_clear = set()
-        for g in groups:
-            to_clear.update(g["cells"])
-            if g["len"] == 4:
-                anchor_r, anchor_c = next(iter(sorted(g["cells"])))
-                if g["dir"] == "h":
-                    for cc in range(COLS):
-                        to_clear.add((anchor_r, cc))
-                    bonus_notes.append(f"Linha {anchor_r + 1} limpa!")
-                else:
-                    for rr in range(ROWS):
-                        to_clear.add((rr, anchor_c))
-                    bonus_notes.append(f"Coluna {anchor_c + 1} limpa!")
-            elif g["len"] >= 5:
-                anchor_r, anchor_c = sorted(g["cells"])[g["len"] // 2]
-                for rr in range(ROWS):
-                    to_clear.add((rr, anchor_c))
-                for cc in range(COLS):
-                    to_clear.add((anchor_r, cc))
-                bonus_notes.append("Super Explosão 5+!")
-        if initial_swap and combo == 1:
-            r1, c1 = initial_swap[0]
-            r2, c2 = initial_swap[1]
-            if (r1, c1) in to_clear and (r2, c2) in to_clear:
-                bonus_notes.append("Par duplo ativado!")
-        total_cleared += len(to_clear)
-        total_points += len(to_clear) * 60 * combo
-        for r, c in to_clear:
-            board[r][c] = None
-        apply_gravity(board)
-    return total_cleared, total_points, combo, bonus_notes
-
-
-def make_game_state(lvl, keep_best=0):
     return {
-        "level": lvl,
-        "score": 0,
-        "best": keep_best,
-        "goal": 800 + (lvl - 1) * 600,
-        "moves": max(14, 24 - lvl),
-        "board": create_board(),
-        "selected": None,
-        "hint": None,
-        "last_swap": None,
-        "last_combo": 0,
-        "msg": f"Fase {lvl}: clique em duas gemas vizinhas para combinar 3 ou mais.",
+        "floor": floor,
+        "grid": grid,
+        "player": player,
+        "enemies": enemies,
+        "hp": hp,
+        "max_hp": max_hp,
+        "atk": atk,
+        "gold": gold,
+        "potions": potions,
+        "kills": kills,
         "status": "playing",
+        "log": [f"Você desceu ao andar {floor} de Ashenmere."],
     }
 
 
-def start_level(lvl, keep_best=0):
-    st.session_state.game_v2 = make_game_state(lvl, keep_best=keep_best)
-
-
-def ensure_session_schema():
-    if "game_v2" not in st.session_state or not isinstance(st.session_state.game_v2, dict):
-        start_level(1, keep_best=0)
+def ensure_state():
+    if "ashen_game" not in st.session_state or not isinstance(st.session_state.ashen_game, dict):
+        st.session_state.ashen_game = make_run_state()
         return
-    g = st.session_state.game_v2
-    defaults = make_game_state(1, keep_best=0)
+    g = st.session_state.ashen_game
+    defaults = make_run_state()
     for k, v in defaults.items():
         if k not in g:
             g[k] = v
 
 
-ensure_session_schema()
-g = st.session_state.game_v2
+def push_log(g, text):
+    g["log"].append(text)
+    g["log"] = g["log"][-6:]
 
-st.markdown(
-    """
-    <div class="hero-banner">
-        <h1>💎 Joias do Universo</h1>
-        <p>Combine 3+ gemas iguais • 4 em linha limpa linha/coluna • 5+ ativa explosão em cruz</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
 
-m1, m2, m3, m4, m5 = st.columns(5)
-m1.metric("Fase", g.get("level", 1))
-m2.metric("Pontos", g.get("score", 0))
-m3.metric("Meta", g.get("goal", 800))
-m4.metric("Movs", g.get("moves", 0))
-m5.metric("Recorde", g.get("best", 0))
+def move_player(g, dx, dy):
+    if g["status"] != "playing":
+        return
 
-st.progress(min(1.0, g.get("score", 0) / max(1, g.get("goal", 800))))
+    px, py = g["player"]
+    nx, ny = px + dx, py + dy
+    if not (0 <= nx < MAP_W and 0 <= ny < MAP_H):
+        return
 
-c_hint, c_shuf, c_rst = st.columns(3)
-if c_hint.button("💡 Dica", use_container_width=True, disabled=g["status"] != "playing"):
-    hint = find_hint(g["board"])
-    if hint:
-        g["hint"] = set(hint)
-        p1, p2 = hint
-        g["msg"] = f"Dica destacada em 🔵: troque L{p1[0]+1}C{p1[1]+1} com L{p2[0]+1}C{p2[1]+1}."
-    else:
-        ensure_playable_board(g["board"])
-        g["msg"] = "Tabuleiro reorganizado com nova jogada possível."
-    st.rerun()
+    tile = g["grid"][ny][nx]
+    if tile in WALLS:
+        push_log(g, "A muralha bloqueia o caminho.")
+        return
 
-if c_shuf.button("🔀 Embaralhar", use_container_width=True, disabled=g["status"] != "playing"):
-    g["board"] = create_board()
-    g["selected"] = None
-    g["hint"] = None
-    g["last_swap"] = None
-    g["msg"] = "Novo tabuleiro embaralhado sem travas."
-    st.rerun()
+    enemy = g["enemies"].get((nx, ny))
+    if enemy:
+        dmg = max(1, g["atk"] + random.randint(-1, 2))
+        enemy["hp"] -= dmg
+        push_log(g, f"Você acertou {enemy['name']} por {dmg} de dano.")
 
-if c_rst.button("↻ Reiniciar", use_container_width=True):
-    start_level(g["level"], keep_best=g.get("best", 0))
-    st.rerun()
-
-if g["status"] == "won":
-    st.success(f"🎉 Fase {g['level']} concluída! Pontuação: {g['score']}/{g['goal']}")
-    if st.button("➡️ Próxima Fase", type="primary", use_container_width=True):
-        start_level(g["level"] + 1, keep_best=g.get("best", 0))
-        st.rerun()
-elif g["status"] == "lost":
-    st.error(f"Movimentos esgotados ({g['score']}/{g['goal']} pontos).")
-    if st.button("🔁 Tentar Novamente", type="primary", use_container_width=True):
-        start_level(g["level"], keep_best=g.get("best", 0))
-        st.rerun()
-else:
-    extra = f" • Último combo: {g['last_combo']}x" if g.get("last_combo", 0) > 0 else ""
-    st.info(g["msg"] + extra)
-
-hint_set = g["hint"] or set()
-selected = g["selected"]
-last_swap_set = set(g["last_swap"]) if g["last_swap"] else set()
-
-for r in range(ROWS):
-    row_cols = st.columns(COLS, gap="small")
-    for c in range(COLS):
-        gem = g["board"][r][c]
-        pos = (r, c)
-        is_sel = selected == pos
-        is_hint = pos in hint_set
-        is_last = pos in last_swap_set
-        if is_sel:
-            label = f"🟨{gem}"
-        elif is_hint:
-            label = f"🔵{gem}"
-        elif is_last:
-            label = f"✨{gem}"
+        if enemy["hp"] <= 0:
+            del g["enemies"][(nx, ny)]
+            g["gold"] += enemy["xp_gold"]
+            g["kills"] += 1
+            push_log(g, f"{enemy['name']} derrotado! +{enemy['xp_gold']} ouro.")
+            g["player"] = [nx, ny]
         else:
-            label = gem
-        with row_cols[c]:
-            if st.button(
-                label,
-                key=f"gem_v2_{r}_{c}",
-                use_container_width=True,
-                disabled=g["status"] != "playing",
-            ):
-                if selected is None:
-                    g["selected"] = pos
-                    g["msg"] = f"Selecionado L{r+1}C{c+1}. Clique em uma gema vizinha."
-                elif selected == pos:
-                    g["selected"] = None
-                    g["msg"] = "Seleção cancelada."
-                else:
-                    r1, c1 = selected
-                    if abs(r1 - r) + abs(c1 - c) == 1:
-                        swap_cells(g["board"], (r1, c1), pos)
-                        if has_matches(g["board"]):
-                            cleared, pts, combo, notes = resolve_board_matches(
-                                g["board"], initial_swap=((r1, c1), pos)
-                            )
-                            g["score"] += pts
-                            g["best"] = max(g.get("best", 0), g["score"])
-                            g["moves"] -= 1
-                            g["last_combo"] = combo
-                            g["last_swap"] = ((r1, c1), pos)
-                            g["selected"] = None
-                            g["hint"] = None
-                            note_txt = f" ({', '.join(notes)})" if notes else ""
-                            g["msg"] = f"+{pts} pts! {cleared} gemas removidas em {combo}x{note_txt}."
-                            if g["score"] >= g["goal"]:
-                                g["status"] = "won"
-                            elif g["moves"] <= 0:
-                                g["status"] = "lost"
-                            else:
-                                ensure_playable_board(g["board"])
-                        else:
-                            swap_cells(g["board"], (r1, c1), pos)
-                            g["selected"] = pos
-                            g["msg"] = "Sem combinação de 3+ nessa troca. Tente outra vizinha."
-                    else:
-                        g["selected"] = pos
-                        g["msg"] = f"Novo foco em L{r+1}C{c+1}. Escolha uma casa adjacente."
-                st.rerun()
+            edmg = max(1, enemy["atk"] + random.randint(-1, 1))
+            g["hp"] -= edmg
+            push_log(g, f"{enemy['name']} revidou com {edmg} de dano.")
+            if g["hp"] <= 0:
+                g["hp"] = 0
+                g["status"] = "dead"
+                push_log(g, "Você caiu em Ashenmere.")
+        return
+
+    g["player"] = [nx, ny]
+
+    if tile == "!":
+        g["potions"] += 1
+        g["grid"][ny][nx] = "."
+        push_log(g, "Você pegou uma poção (+1).")
+    elif tile == "$":
+        loot = 15 + g["floor"] * 5
+        g["gold"] += loot
+        g["grid"][ny][nx] = "."
+        push_log(g, f"Baú aberto: +{loot} ouro.")
+    elif tile == ">":
+        if g["floor"] >= 3:
+            g["status"] = "victory"
+            push_log(g, "Você escapou das ruínas de Ashenmere!")
+        else:
+            next_floor = g["floor"] + 1
+            bonus_hp = min(g["max_hp"], g["hp"] + 6)
+            st.session_state.ashen_game = make_run_state(
+                floor=next_floor,
+                hp=bonus_hp,
+                max_hp=g["max_hp"] + 2,
+                atk=g["atk"] + 1,
+                gold=g["gold"],
+                potions=g["potions"],
+                kills=g["kills"],
+            )
+            push_log(st.session_state.ashen_game, "Você recuperou 6 HP ao descer.")
+        return
+
+    # Turno simples dos monstros adjacentes
+    for (ex, ey), enemy in list(g["enemies"].items()):
+        dist = abs(ex - g["player"][0]) + abs(ey - g["player"][1])
+        if dist == 1:
+            edmg = max(1, enemy["atk"] - 1)
+            g["hp"] -= edmg
+            push_log(g, f"{enemy['name']} atacou das sombras (-{edmg} HP).")
+            if g["hp"] <= 0:
+                g["hp"] = 0
+                g["status"] = "dead"
+                push_log(g, "Você caiu em Ashenmere.")
+                break
+
+
+def use_potion(g):
+    if g["status"] != "playing" or g["potions"] <= 0:
+        return
+    g["potions"] -= 1
+    healed = min(g["max_hp"] - g["hp"], 12)
+    g["hp"] += healed
+    push_log(g, f"Poção usada: +{healed} HP.")
+
+
+def render_map(g):
+    px, py = g["player"]
+    lines = []
+    for y in range(MAP_H):
+        chars = []
+        for x in range(MAP_W):
+            if [x, y] == [px, py]:
+                chars.append("@")
+            elif (x, y) in g["enemies"]:
+                chars.append("M")
+            else:
+                chars.append(g["grid"][y][x])
+        lines.append(" ".join(chars))
+    return "\n".join(lines)
+
+
+ensure_state()
+g = st.session_state.ashen_game
+
+st.title("⚔️ Ashenmere ASCII")
+st.caption("@ Você • M Monstro • ! Poção • $ Ouro • > Escada • # Muralha")
+
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Andar", f"{g['floor']}/3")
+c2.metric("HP", f"{g['hp']}/{g['max_hp']}")
+c3.metric("ATK", g["atk"])
+c4.metric("Ouro", g["gold"])
+c5.metric("Poções", g["potions"])
+
+st.code(render_map(g), language="text")
+
+if g["status"] == "dead":
+    st.error("Fim de jogo: você foi derrotado.")
+elif g["status"] == "victory":
+    st.success(f"Vitória! Você concluiu Ashenmere com {g['gold']} de ouro e {g['kills']} abates.")
+
+pad_l, pad_c, pad_r = st.columns([1, 1.3, 1])
+with pad_c:
+    if st.button("⬆️ Norte", use_container_width=True, disabled=g["status"] != "playing"):
+        move_player(g, 0, -1)
+        st.rerun()
+
+    m1, m2, m3 = st.columns(3)
+    if m1.button("⬅️", use_container_width=True, disabled=g["status"] != "playing"):
+        move_player(g, -1, 0)
+        st.rerun()
+    if m2.button("🧪", help="Usar poção", use_container_width=True, disabled=g["status"] != "playing" or g["potions"] <= 0):
+        use_potion(g)
+        st.rerun()
+    if m3.button("➡️", use_container_width=True, disabled=g["status"] != "playing"):
+        move_player(g, 1, 0)
+        st.rerun()
+
+    if st.button("⬇️ Sul", use_container_width=True, disabled=g["status"] != "playing"):
+        move_player(g, 0, 1)
+        st.rerun()
+
+if st.button("🔄 Nova Run", use_container_width=True):
+    st.session_state.ashen_game = make_run_state()
+    st.rerun()
+
+st.subheader("Registro")
+for entry in reversed(g["log"]):
+    st.write(f"• {entry}")
