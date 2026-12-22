@@ -2,7 +2,7 @@ import random
 import streamlit as st
 
 st.set_page_config(
-    page_title="Joias do Universo — Match-3",
+    page_title="Joias do Universo",
     page_icon="💎",
     layout="centered",
 )
@@ -57,9 +57,7 @@ st.markdown(
 
 
 def find_match_groups(board):
-    """Retorna lista de grupos de 3+ gemas iguais: {'cells': set, 'dir': 'h'|'v', 'len': int}."""
     groups = []
-
     for r in range(ROWS):
         c = 0
         while c < COLS:
@@ -72,15 +70,8 @@ def find_match_groups(board):
                 end += 1
             length = end - c
             if length >= 3:
-                groups.append(
-                    {
-                        "cells": {(r, k) for k in range(c, end)},
-                        "dir": "h",
-                        "len": length,
-                    }
-                )
+                groups.append({"cells": {(r, k) for k in range(c, end)}, "dir": "h", "len": length})
             c = end
-
     for c in range(COLS):
         r = 0
         while r < ROWS:
@@ -93,15 +84,8 @@ def find_match_groups(board):
                 end += 1
             length = end - r
             if length >= 3:
-                groups.append(
-                    {
-                        "cells": {(k, c) for k in range(r, end)},
-                        "dir": "v",
-                        "len": length,
-                    }
-                )
+                groups.append({"cells": {(k, c) for k in range(r, end)}, "dir": "v", "len": length})
             r = end
-
     return groups
 
 
@@ -116,7 +100,6 @@ def swap_cells(board, a, b):
 
 
 def find_hint(board):
-    """Encontra a primeira troca adjacente que gera pelo menos 3 em linha."""
     for r in range(ROWS):
         for c in range(COLS):
             if c + 1 < COLS:
@@ -144,7 +127,6 @@ def apply_gravity(board):
 
 
 def ensure_playable_board(board):
-    """Garante que o tabuleiro tenha pelo menos 1 jogada válida sem travar o loop."""
     if find_hint(board) is not None:
         return
     flat = [cell for row in board for cell in row if cell is not None]
@@ -155,7 +137,6 @@ def ensure_playable_board(board):
             for r in range(ROWS):
                 board[r] = candidate[r]
             return
-    # Garantia determinística caso o embaralhamento aleatório não ache um padrão
     board[0][0] = "💎"
     board[0][1] = "🍓"
     board[0][2] = "💎"
@@ -183,24 +164,19 @@ def create_board():
 
 
 def resolve_board_matches(board, initial_swap=None):
-    """Resolve combinações e reações em cadeia, aplicando bônus de 4+ e explosões extras."""
     total_cleared = 0
     total_points = 0
     combo = 0
     bonus_notes = []
-
     while True:
         groups = find_match_groups(board)
         if not groups:
             break
-
         combo += 1
         to_clear = set()
-
         for g in groups:
             to_clear.update(g["cells"])
             if g["len"] == 4:
-                # Limpa a linha inteira se for match horizontal, ou coluna se vertical
                 anchor_r, anchor_c = next(iter(sorted(g["cells"])))
                 if g["dir"] == "h":
                     for cc in range(COLS):
@@ -211,33 +187,27 @@ def resolve_board_matches(board, initial_swap=None):
                         to_clear.add((rr, anchor_c))
                     bonus_notes.append(f"Coluna {anchor_c + 1} limpa!")
             elif g["len"] >= 5:
-                # Explosão em cruz no centro do combo de 5+
                 anchor_r, anchor_c = sorted(g["cells"])[g["len"] // 2]
                 for rr in range(ROWS):
                     to_clear.add((rr, anchor_c))
                 for cc in range(COLS):
                     to_clear.add((anchor_r, cc))
                 bonus_notes.append("Super Explosão 5+!")
-
         if initial_swap and combo == 1:
             r1, c1 = initial_swap[0]
             r2, c2 = initial_swap[1]
             if (r1, c1) in to_clear and (r2, c2) in to_clear:
                 bonus_notes.append("Par duplo ativado!")
-
         total_cleared += len(to_clear)
         total_points += len(to_clear) * 60 * combo
-
         for r, c in to_clear:
             board[r][c] = None
-
         apply_gravity(board)
-
     return total_cleared, total_points, combo, bonus_notes
 
 
-def start_level(lvl, keep_best=0):
-    st.session_state.game = {
+def make_game_state(lvl, keep_best=0):
+    return {
         "level": lvl,
         "score": 0,
         "best": keep_best,
@@ -253,10 +223,23 @@ def start_level(lvl, keep_best=0):
     }
 
 
-if "game" not in st.session_state:
-    start_level(1, keep_best=0)
+def start_level(lvl, keep_best=0):
+    st.session_state.game_v2 = make_game_state(lvl, keep_best=keep_best)
 
-g = st.session_state.game
+
+def ensure_session_schema():
+    if "game_v2" not in st.session_state or not isinstance(st.session_state.game_v2, dict):
+        start_level(1, keep_best=0)
+        return
+    g = st.session_state.game_v2
+    defaults = make_game_state(1, keep_best=0)
+    for k, v in defaults.items():
+        if k not in g:
+            g[k] = v
+
+
+ensure_session_schema()
+g = st.session_state.game_v2
 
 st.markdown(
     """
@@ -269,13 +252,13 @@ st.markdown(
 )
 
 m1, m2, m3, m4, m5 = st.columns(5)
-m1.metric("Fase", g["level"])
-m2.metric("Pontos", g["score"])
-m3.metric("Meta", g["goal"])
-m4.metric("Movs", g["moves"])
-m5.metric("Recorde", g["best"])
+m1.metric("Fase", g.get("level", 1))
+m2.metric("Pontos", g.get("score", 0))
+m3.metric("Meta", g.get("goal", 800))
+m4.metric("Movs", g.get("moves", 0))
+m5.metric("Recorde", g.get("best", 0))
 
-st.progress(min(1.0, g["score"] / max(1, g["goal"])))
+st.progress(min(1.0, g.get("score", 0) / max(1, g.get("goal", 800))))
 
 c_hint, c_shuf, c_rst = st.columns(3)
 if c_hint.button("💡 Dica", use_container_width=True, disabled=g["status"] != "playing"):
@@ -298,21 +281,21 @@ if c_shuf.button("🔀 Embaralhar", use_container_width=True, disabled=g["status
     st.rerun()
 
 if c_rst.button("↻ Reiniciar", use_container_width=True):
-    start_level(g["level"], keep_best=g["best"])
+    start_level(g["level"], keep_best=g.get("best", 0))
     st.rerun()
 
 if g["status"] == "won":
     st.success(f"🎉 Fase {g['level']} concluída! Pontuação: {g['score']}/{g['goal']}")
     if st.button("➡️ Próxima Fase", type="primary", use_container_width=True):
-        start_level(g["level"] + 1, keep_best=g["best"])
+        start_level(g["level"] + 1, keep_best=g.get("best", 0))
         st.rerun()
 elif g["status"] == "lost":
     st.error(f"Movimentos esgotados ({g['score']}/{g['goal']} pontos).")
     if st.button("🔁 Tentar Novamente", type="primary", use_container_width=True):
-        start_level(g["level"], keep_best=g["best"])
+        start_level(g["level"], keep_best=g.get("best", 0))
         st.rerun()
 else:
-    extra = f" • Último combo: {g['last_combo']}x" if g["last_combo"] > 0 else ""
+    extra = f" • Último combo: {g['last_combo']}x" if g.get("last_combo", 0) > 0 else ""
     st.info(g["msg"] + extra)
 
 hint_set = g["hint"] or set()
@@ -327,7 +310,6 @@ for r in range(ROWS):
         is_sel = selected == pos
         is_hint = pos in hint_set
         is_last = pos in last_swap_set
-
         if is_sel:
             label = f"🟨{gem}"
         elif is_hint:
@@ -336,11 +318,10 @@ for r in range(ROWS):
             label = f"✨{gem}"
         else:
             label = gem
-
         with row_cols[c]:
             if st.button(
                 label,
-                key=f"gem_{r}_{c}",
+                key=f"gem_v2_{r}_{c}",
                 use_container_width=True,
                 disabled=g["status"] != "playing",
             ):
@@ -359,16 +340,14 @@ for r in range(ROWS):
                                 g["board"], initial_swap=((r1, c1), pos)
                             )
                             g["score"] += pts
-                            g["best"] = max(g["best"], g["score"])
+                            g["best"] = max(g.get("best", 0), g["score"])
                             g["moves"] -= 1
                             g["last_combo"] = combo
                             g["last_swap"] = ((r1, c1), pos)
                             g["selected"] = None
                             g["hint"] = None
-
                             note_txt = f" ({', '.join(notes)})" if notes else ""
                             g["msg"] = f"+{pts} pts! {cleared} gemas removidas em {combo}x{note_txt}."
-
                             if g["score"] >= g["goal"]:
                                 g["status"] = "won"
                             elif g["moves"] <= 0:
@@ -376,7 +355,6 @@ for r in range(ROWS):
                             else:
                                 ensure_playable_board(g["board"])
                         else:
-                            # Desfaz a troca inválida e mantém o novo clique selecionado
                             swap_cells(g["board"], (r1, c1), pos)
                             g["selected"] = pos
                             g["msg"] = "Sem combinação de 3+ nessa troca. Tente outra vizinha."
