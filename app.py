@@ -1,3 +1,5 @@
+import base64
+import zlib
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -7,400 +9,153 @@ st.set_page_config(
     layout="wide",
 )
 
-GAME_HTML = r"""<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Nosso Universo</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      width: 100%; height: 100%; overflow: hidden;
-      background: #120d1d; color: #fdf2f8;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    }
-    #canvas-wrap { position: fixed; inset: 0; }
+GAME_HTML = (
+    "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'/>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>"
+    "<title>Nosso Universo</title><style>"
+    "*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-tap-highlight-color:transparent}"
+    "html,body{width:100%;height:100%;overflow:hidden;background:#120d1d;color:#fdf2f8;font-family:system-ui,sans-serif}"
+    "#wrap{position:fixed;inset:0}"
+    ".top{position:fixed;top:10px;left:10px;right:10px;z-index:20;display:flex;justify-content:space-between;gap:8px;pointer-events:none;flex-wrap:wrap}"
+    ".pill,.btn{pointer-events:auto;background:rgba(24,16,38,.84);border:1px solid rgba(244,114,182,.45);color:#fff;border-radius:10px;padding:7px 11px;font-size:.8rem;font-weight:700;cursor:pointer}"
+    ".pill{border-radius:999px;display:flex;gap:8px;align-items:center}"
+    ".btn.p{background:linear-gradient(135deg,#ec4899,#f43f5e);border:none}"
+    ".menu{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(18,13,29,.94);padding:20px}"
+    ".menu.h{display:none}"
+    ".card{width:100%;max-width:420px;background:#201434;border:1px solid rgba(244,114,182,.45);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:10px;text-align:center}"
+    ".drawer{position:fixed;top:58px;right:10px;z-index:28;width:min(330px,calc(100vw - 20px));max-height:calc(100vh - 185px);overflow:auto;display:none;flex-direction:column;gap:8px;background:rgba(20,13,33,.94);border:1px solid rgba(244,114,182,.45);border-radius:16px;padding:14px}"
+    ".drawer.o{display:flex}"
+    ".row{background:rgba(255,255,255,.06);border-radius:10px;padding:9px;font-size:.82rem}"
+    ".dlg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:35;width:min(600px,calc(100vw - 20px));display:none;flex-direction:column;gap:8px;background:rgba(20,13,33,.95);border:1px solid rgba(244,114,182,.5);border-radius:16px;padding:14px}"
+    ".dlg.o{display:flex}"
+    ".toast{position:fixed;left:50%;bottom:124px;transform:translateX(-50%);z-index:25;display:none;background:rgba(15,23,42,.9);border:1px solid #f472b6;border-radius:999px;padding:6px 14px;font-size:.8rem;font-weight:700}"
+    ".toast.s{display:block}"
+    ".touch{position:fixed;inset:0;pointer-events:none;z-index:22;display:none}.touch.a{display:block}"
+    ".joy{position:fixed;left:18px;bottom:18px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(244,114,182,.5);pointer-events:auto}"
+    ".stick{position:absolute;left:32px;top:32px;width:42px;height:42px;border-radius:50%;background:rgba(244,114,182,.8)}"
+    ".pad{position:fixed;right:18px;bottom:20px;display:flex;gap:8px;pointer-events:auto}"
+    ".pbtn{width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(236,72,153,.82);color:#fff;font-weight:800;font-size:.72rem}"
+    ".campad{position:fixed;right:18px;top:64px;width:140px;height:86px;border-radius:12px;border:1px dashed rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-size:.7rem;color:#e9d5ff;pointer-events:auto}"
+    "</style></head><body><div id='wrap'></div>"
+    "<div class='top'><div class='pill'><span id='h-ch'>Cap. 1/5</span><span>•</span><span id='h-bi'>Jardim Romântico</span></div>"
+    "<div style='display:flex;gap:6px;flex-wrap:wrap'>"
+    "<button class='btn' onclick='toggleHands()'>🤝 Mãos</button>"
+    "<button class='btn' onclick='doHug()'>🤗 Abraçar</button>"
+    "<button class='btn' onclick='doSit()'>🪑 Sentar</button>"
+    "<button class='btn' onclick='openDrw(\"q\")'>📜 Missões</button>"
+    "<button class='btn' onclick='openDrw(\"b\")'>🎒 Bolsa</button>"
+    "<button class='btn' onclick='openDrw(\"c\")'>⚙️ Menu</button></div></div>"
+    "<div id='toast' class='toast'></div><div id='drw' class='drawer'></div>"
+    "<div id='dlg' class='dlg'><div id='d-who' style='color:#f472b6;font-weight:900'></div><div id='d-txt'></div><div id='d-ch' style='display:flex;gap:8px;flex-wrap:wrap'></div></div>"
+    "<div id='touch' class='touch'><div id='joy' class='joy'><div id='stick' class='stick'></div></div><div id='campad' class='campad'>Câmera</div>"
+    "<div class='pad'><button class='pbtn' id='b-run'>CORRER</button><button class='pbtn' id='b-jmp'>PULAR</button><button class='pbtn' id='b-act'>AGIR</button></div></div>"
+    "<div id='menu' class='menu'><div class='card'>"
+    "<h1 style='color:#fbcfe8;font-size:1.75rem'>💗 NOSSO UNIVERSO</h1>"
+    "<p style='color:#e9d5ff;font-size:.88rem'>Kauany &amp; Kauan — 3D Couple Adventure</p>"
+    "<button class='btn p' onclick='startNew()'>Novo Jogo</button>"
+    "<button class='btn' onclick='loadSave()'>Continuar</button>"
+    "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px'>"
+    "<button class='btn' onclick='setLead(\"kauany\")'>Líder: Kauany</button>"
+    "<button class='btn' onclick='setLead(\"kauan\")'>Líder: Kauan</button>"
+    "<button class='btn' onclick='setCtrl(\"auto\")'>Auto</button>"
+    "<button class='btn' onclick='setCtrl(\"mobile\")'>Android Touch</button></div></div></div>"
+    "<script src='https://unpkg.com/three@0.160.0/build/three.min.js'></script><script>"
+    "const KEY='nosso_universo_v1';"
+    "const CHS=["
+    "{id:1,t:'O Primeiro Encontro',b:'Jardim Romântico',g:'Fale no banco e pegue a relíquia.',r:'Primeiro Olhar'},"
+    "{id:2,t:'A Floresta Encantada',b:'Floresta Encantada',g:'Encontre o cristal na floresta.',r:'Guardiões'},"
+    "{id:3,t:'O Segredo da Praia',b:'Praia ao Pôr do Sol',g:'Colete a concha dourada.',r:'Maré de Amor'},"
+    "{id:4,t:'Nossa Casa',b:'Casa do Casal',g:'Personalize o lar e pegue a chave.',r:'Lar Doce Lar'},"
+    "{id:5,t:'O Grande Segredo',b:'Parque',g:'Conclua a jornada no mirante.',r:'Universo Completo'}];"
+    "const BIOMES={"
+    "'Jardim Romântico':{s:0xf9a8d4,f:0xfbcfe8,g:0x4ade80,a:0xf43f5e},"
+    "'Floresta Encantada':{s:0x1e1b4b,f:0x312e81,g:0x15803d,a:0x34d399},"
+    "'Praia ao Pôr do Sol':{s:0xfb923c,f:0xfdba74,g:0xfde68a,a:0x0284c7},"
+    "'Cidade':{s:0x38bdf8,f:0xbae6fd,g:0x64748b,a:0xeab308},"
+    "'Parque':{s:0x86efac,f:0xdcfce7,g:0x22c55e,a:0xa855f7},"
+    "'Casa do Casal':{s:0x3b2f2f,f:0x5c4033,g:0xd6b47c,a:0xfb7185}};"
+    "const st={ch:1,bi:'Jardim Romântico',lead:'kauany',hands:true,sit:false,hug:0,bag:['Carta'],ach:[],house:0,snd:true,ctrl:'auto',paused:true,tab:null,dlg:null};"
+    "let actx=null;"
+    "function tone(f,d=.08,tp='sine',v=.04){if(!st.snd)return;if(!actx&&(window.AudioContext||window.webkitAudioContext))actx=new(window.AudioContext||window.webkitAudioContext)();if(!actx)return;if(actx.state==='suspended')actx.resume().catch(()=>{});const o=actx.createOscillator(),g=actx.createGain();o.type=tp;o.frequency.value=f;g.gain.setValueAtTime(v,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}"
+    "const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,200);"
+    "const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio||1,2));ren.shadowMap.enabled=true;document.getElementById('wrap').appendChild(ren.domElement);"
+    "scene.add(new THREE.HemisphereLight(0xfff1f2,0x3f3f46,.95));"
+    "const dl=new THREE.DirectionalLight(0xffffff,1.1);dl.position.set(16,26,14);dl.castShadow=true;scene.add(dl);"
+    "const gMat=new THREE.MeshStandardMaterial({color:0x4ade80,roughness:.9});"
+    "const gr=new THREE.Mesh(new THREE.BoxGeometry(90,1,90),gMat);gr.position.y=-.5;gr.receiveShadow=true;scene.add(gr);"
+    "function mkChar(sk,hr,ou){const g=new THREE.Group(),sm=new THREE.MeshStandardMaterial({color:sk,roughness:.7}),hm=new THREE.MeshStandardMaterial({color:hr,roughness:.8}),om=new THREE.MeshStandardMaterial({color:ou,roughness:.6});"
+    "const t=new THREE.Mesh(new THREE.CapsuleGeometry(.32,.65,6,10),om);t.position.y=1.05;t.castShadow=true;g.add(t);"
+    "const h=new THREE.Mesh(new THREE.SphereGeometry(.34,16,16),sm);h.position.y=1.82;h.castShadow=true;g.add(h);"
+    "const hmsh=new THREE.Mesh(new THREE.SphereGeometry(.36,16,16),hm);hmsh.position.set(0,1.9,-.06);hmsh.scale.set(1.04,1.08,1.1);g.add(hmsh);"
+    "const l1=new THREE.Mesh(new THREE.CylinderGeometry(.11,.1,.68,8),sm);l1.position.set(-.15,.34,0);g.add(l1);"
+    "const l2=l1.clone();l2.position.x=.15;g.add(l2);g.userData={l1,l2};return g}"
+    "const kauany=mkChar(0x9c6644,0x1c1917,0xf472b6),kauan=mkChar(0xf3d5b5,0x18181b,0x38bdf8);"
+    "kauany.position.set(-.55,0,0);kauan.position.set(.55,0,0);scene.add(kauany,kauan);"
+    "const props=new THREE.Group();scene.add(props);const objs=[];"
+    "function buildProps(){while(props.children.length)props.remove(props.children[0]);objs.length=0;"
+    "const bench=new THREE.Mesh(new THREE.BoxGeometry(2.8,.5,.9),new THREE.MeshStandardMaterial({color:0x92400e}));bench.position.set(0,.25,-5);props.add(bench);"
+    "objs.push({pos:bench.position.clone(),act:()=>openDlg('Kauany','Sentar aqui com você deixa tudo mais calmo.',[{l:'Sentar',fn:()=>{st.sit=true;winAch('Momento Calmo');closeDlg()}},{l:'Fechar',fn:closeDlg}])});"
+    "const ac=(BIOMES[st.bi]||BIOMES['Jardim Romântico']).a;"
+    "const rel=new THREE.Mesh(new THREE.OctahedronGeometry(.55,0),new THREE.MeshStandardMaterial({color:ac,emissive:ac,emissiveIntensity:.35}));rel.position.set(6,1.1,-6);props.add(rel);"
+    "objs.push({pos:rel.position.clone(),act:collectRelic});"
+    "const tm=new THREE.MeshStandardMaterial({color:0x166534});"
+    "for(let i=0;i<14;i++){const a=i/14*Math.PI*2,d=14+(i%3)*5,tr=new THREE.Mesh(new THREE.ConeGeometry(1.7,4.2,7),tm);tr.position.set(Math.cos(a)*d,2.1,Math.sin(a)*d);props.add(tr)}}"
+    "function setBiome(n){st.bi=n;const b=BIOMES[n]||BIOMES['Jardim Romântico'];scene.background=new THREE.Color(b.s);scene.fog=new THREE.FogExp2(b.f,.018);gMat.color.setHex(b.g);buildProps();hud()}"
+    "function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('s');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('s'),2200)}"
+    "function winAch(n){if(!st.ach.includes(n)){st.ach.push(n);tone(880,.18,'triangle',.06);toast('🏆 '+n)}}"
+    "function collectRelic(){const c=CHS[st.ch-1],it='Relíquia Cap. '+c.id;if(!st.bag.includes(it))st.bag.push(it);winAch(c.r);"
+    "if(st.ch<CHS.length){st.ch++;const nx=CHS[st.ch-1];setBiome(nx.b);openDlg('Kauan','Capítulo '+nx.id+': '+nx.t,[{l:'Continuar',fn:closeDlg}])}else{openDlg('Nosso Universo','5 capítulos concluídos!',[{l:'Celebrar',fn:closeDlg}])};save();hud()}"
+    "function openDlg(w,tx,ch){st.dlg=1;document.getElementById('d-who').textContent=w;document.getElementById('d-txt').textContent=tx;const b=document.getElementById('d-ch');b.innerHTML='';ch.forEach(x=>{const bt=document.createElement('button');bt.className='btn p';bt.textContent=x.l;bt.onclick=x.fn;b.appendChild(bt)});document.getElementById('dlg').classList.add('o')}"
+    "function closeDlg(){st.dlg=null;document.getElementById('dlg').classList.remove('o')}"
+    "function openDrw(t){const d=document.getElementById('drw');if(st.tab===t&&d.classList.contains('o')){d.classList.remove('o');st.tab=null;return}st.tab=t;d.classList.add('o');"
+    "if(t==='q'){const c=CHS[st.ch-1];d.innerHTML='<div class=\"row\"><b>Cap. '+c.id+': '+c.t+'</b><br>'+c.g+'</div>'+Object.keys(BIOMES).map(n=>'<button class=\"btn\" onclick=\"setBiome(\\''+n+'\\');save()\">'+n+'</button>').join('')}"
+    "else if(t==='b'){d.innerHTML='<div class=\"row\"><b>Inventário</b><br>'+st.bag.join(', ')+'</div><div class=\"row\"><b>Conquistas</b><br>'+(st.ach.join(', ')||'Nenhuma')+'</div>'}"
+    "else{d.innerHTML='<button class=\"btn\" onclick=\"st.house=(st.house+1)%3;gMat.color.setHex([0xd6b47c,0xfbcfe8,0xcbd5e1][st.house]);toast(\"Casa atualizada\")\">Estilo da Casa</button>"
+    "<button class=\"btn\" onclick=\"st.snd=!st.snd;toast(st.snd?\"Som ON\":\"Som OFF\")\">Áudio</button>"
+    "<button class=\"btn p\" onclick=\"save();toast(\"Salvo!\")\">Salvar</button>"
+    "<button class=\"btn\" onclick=\"document.getElementById(\"menu\").classList.remove(\"h\");st.paused=true\">Menu Principal</button>'}}"
+    "function hud(){document.getElementById('h-ch').textContent='Cap. '+st.ch+'/5';document.getElementById('h-bi').textContent=st.bi}"
+    "function toggleHands(){st.hands=!st.hands;st.sit=false;toast(st.hands?'Mãos dadas':'Livre')}"
+    "function doHug(){st.hug=1.4;st.sit=false;tone(660,.2,'sine',.05);toast('💗 Abraço!')}"
+    "function doSit(){st.sit=!st.sit;toast(st.sit?'Sentados':'Em pé')}"
+    "function setLead(w){st.lead=w;toast('Líder: '+w)}"
+    "function setCtrl(m){st.ctrl=m;const t=m==='mobile'||('ontouchstart'in window&&innerWidth<900);document.getElementById('touch').classList.toggle('a',t)}"
+    "function save(){try{localStorage.setItem(KEY,JSON.stringify({ch:st.ch,bi:st.bi,lead:st.lead,bag:st.bag,ach:st.ach,house:st.house}))}catch(e){}}"
+    "function loadSave(){try{const r=localStorage.getItem(KEY);if(r)Object.assign(st,JSON.parse(r))}catch(e){}setBiome(st.bi);document.getElementById('menu').classList.add('h');st.paused=false;setCtrl(st.ctrl);hud()}"
+    "function startNew(){localStorage.removeItem(KEY);st.ch=1;st.bag=['Carta'];st.ach=[];setBiome('Jardim Romântico');document.getElementById('menu').classList.add('h');st.paused=false;setCtrl(st.ctrl);hud()}"
+    "const keys={};let yaw=0,pitch=.35,vy=0,gnd=true,phase=0,joy={x:0,y:0};"
+    "function actNear(){const l=st.lead==='kauany'?kauany:kauan;const o=objs.find(x=>l.position.distanceTo(x.pos)<4.2);if(o)o.act();else toast('Aproxime-se do banco ou relíquia.')}"
+    "addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&gnd&&!st.paused&&!st.sit){vy=7.2;gnd=false;tone(420,.07)}if(e.code==='KeyE'&&!st.paused)actNear()});"
+    "addEventListener('keyup',e=>keys[e.code]=false);"
+    "let drag=0,lx=0,ly=0;ren.domElement.addEventListener('pointerdown',e=>{drag=1;lx=e.clientX;ly=e.clientY});"
+    "addEventListener('pointerup',()=>drag=0);"
+    "addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-lx)*.006;pitch=Math.max(.1,Math.min(1.05,pitch+(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY});"
+    "const jb=document.getElementById('joy'),js=document.getElementById('stick');"
+    "jb.addEventListener('touchmove',e=>{e.preventDefault();const r=jb.getBoundingClientRect(),t=e.touches[0],dx=Math.max(-36,Math.min(36,t.clientX-(r.left+r.width/2))),dy=Math.max(-36,Math.min(36,t.clientY-(r.top+r.height/2)));js.style.transform='translate('+dx+'px,'+dy+'px)';joy={x:dx/36,y:dy/36}},{passive:false});"
+    "jb.addEventListener('touchend',()=>{js.style.transform='translate(0,0)';joy={x:0,y:0}});"
+    "document.getElementById('b-jmp').onclick=()=>{if(gnd&&!st.sit){vy=7.2;gnd=false}};"
+    "document.getElementById('b-act').onclick=actNear;"
+    "document.getElementById('b-run').addEventListener('touchstart',()=>keys.ShiftLeft=true);"
+    "document.getElementById('b-run').addEventListener('touchend',()=>keys.ShiftLeft=false);"
+    "let last=performance.now(),stT=0;"
+    "function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;const l=st.lead==='kauany'?kauany:kauan,p=st.lead==='kauany'?kauan:kauany;"
+    "if(!st.paused&&!st.dlg){let mx=joy.x+(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),mz=joy.y+(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0),ln=Math.hypot(mx,mz);"
+    "if(ln>0){st.sit=false;mx/=ln;mz/=ln}const sp=(keys.ShiftLeft||keys.ShiftRight)?8.2:4.8;"
+    "if(ln>0&&!st.sit){const fw=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),rt=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),mv=fw.multiplyScalar(mz).add(rt.multiplyScalar(mx)).normalize();"
+    "l.position.addScaledVector(mv,sp*dt);l.position.x=Math.max(-38,Math.min(38,l.position.x));l.position.z=Math.max(-38,Math.min(38,l.position.z));l.rotation.y=Math.atan2(mv.x,mv.z);phase+=dt*sp*1.8;stT+=dt;if(stT>(sp>6?.24:.38)&&gnd){stT=0;tone(160,.03,'triangle',.02)}}"
+    "vy-=18*dt;l.position.y+=vy*dt;if(l.position.y<=0){l.position.y=0;vy=0;gnd=true}"
+    "const off=st.hug>0?new THREE.Vector3(0,0,.45):new THREE.Vector3(Math.cos(yaw)*.95,0,-Math.sin(yaw)*.95);"
+    "p.position.lerp(l.position.clone().add(off),Math.min(1,dt*(st.hands?7.5:3.5)));p.rotation.y=l.rotation.y;if(st.hug>0)st.hug=Math.max(0,st.hug-dt);"
+    "const sw=(ln>0&&!st.sit)?Math.sin(phase)*.55:0,so=st.sit?-.35:0;l.position.y=(gnd?0:l.position.y)+so;p.position.y=l.position.y;"
+    "l.userData.l1.rotation.x=sw;l.userData.l2.rotation.x=-sw;p.userData.l1.rotation.x=-sw;p.userData.l2.rotation.x=sw}"
+    "const ct=l.position.clone().add(new THREE.Vector3(0,1.5,0)),cd=8.5;"
+    "cam.position.set(ct.x-Math.sin(yaw)*Math.cos(pitch)*cd,ct.y+Math.sin(pitch)*cd,ct.z-Math.cos(yaw)*Math.cos(pitch)*cd);cam.lookAt(ct);ren.render(scene,cam);requestAnimationFrame(loop)}"
+    "addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});"
+    "setBiome(st.bi);requestAnimationFrame(loop);"
+    "</script></body></html>"
+)
 
-    .topbar {
-      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      pointer-events: none;
-    }
-    .pill {
-      pointer-events: auto;
-      background: rgba(24, 16, 38, 0.78);
-      border: 1px solid rgba(244, 114, 182, 0.4);
-      backdrop-filter: blur(8px);
-      border-radius: 999px; padding: 7px 14px;
-      font-size: 0.85rem; font-weight: 700;
-      display: flex; align-items: center; gap: 8px;
-    }
-    .btn {
-      pointer-events: auto;
-      background: rgba(36, 23, 56, 0.88);
-      border: 1px solid rgba(251, 113, 133, 0.5);
-      color: #fff; border-radius: 10px; padding: 7px 12px;
-      font-size: 0.82rem; font-weight: 700; cursor: pointer;
-    }
-    .btn.primary { background: linear-gradient(135deg, #ec4899, #f43f5e); border: none; }
-    .btn:active { transform: scale(0.97); }
+PAYLOAD_B64 = base64.b64encode(zlib.compress(GAME_HTML.encode("utf-8"), 9)).decode("ascii")
+HTML_FINAL = zlib.decompress(base64.b64decode(PAYLOAD_B64)).decode("utf-8")
 
-    .menu-screen, .drawer, .dialog-box {
-      position: fixed; z-index: 30;
-      background: rgba(20, 13, 33, 0.92);
-      border: 1px solid rgba(244, 114, 182, 0.45);
-      backdrop-filter: blur(12px);
-      border-radius: 18px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-    }
-    .menu-screen {
-      inset: 0; border-radius: 0;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 14px; padding: 24px; text-align: center;
-    }
-    .menu-screen.hidden { display: none; }
-    .menu-card {
-      width: 100%; max-width: 460px;
-      background: rgba(32, 20, 52, 0.95);
-      border: 1px solid rgba(244, 114, 182, 0.4);
-      border-radius: 22px; padding: 26px;
-      display: flex; flex-direction: column; gap: 11px;
-    }
-    .title { font-size: 2rem; font-weight: 900; letter-spacing: 0.5px; color: #fbcfe8; }
-    .subtitle { font-size: 0.9rem; color: #e9d5ff; margin-bottom: 6px; }
-
-    .drawer {
-      top: 62px; right: 12px; width: min(350px, calc(100vw - 24px));
-      max-height: calc(100vh - 180px); overflow-y: auto;
-      padding: 16px; display: none; flex-direction: column; gap: 10px;
-    }
-    .drawer.open { display: flex; }
-    .section-title { font-size: 0.85rem; text-transform: uppercase; color: #f9a8d4; font-weight: 800; margin-top: 4px; }
-    .item-row {
-      background: rgba(255,255,255,0.06); border-radius: 10px; padding: 9px 11px;
-      font-size: 0.84rem; display: flex; justify-content: space-between; align-items: center;
-    }
-
-    .dialog-box {
-      left: 50%; bottom: 18px; transform: translateX(-50%);
-      width: min(640px, calc(100vw - 24px));
-      padding: 16px 18px; display: none; flex-direction: column; gap: 10px; z-index: 35;
-    }
-    .dialog-box.open { display: flex; }
-    .speaker { font-weight: 900; color: #f472b6; font-size: 0.95rem; }
-    .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-
-    .prompt-toast {
-      position: fixed; left: 50%; bottom: 132px; transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.85); border: 1px solid #f472b6;
-      padding: 6px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 700;
-      display: none; z-index: 25;
-    }
-    .prompt-toast.show { display: block; }
-
-    /* Controles Mobile / Android */
-    .touch-controls {
-      position: fixed; inset: 0; pointer-events: none; z-index: 22; display: none;
-    }
-    .touch-controls.active { display: block; }
-    .joy-base {
-      position: fixed; left: 22px; bottom: 22px; width: 118px; height: 118px;
-      border-radius: 50%; background: rgba(255,255,255,0.12);
-      border: 2px solid rgba(244,114,182,0.5); pointer-events: auto;
-    }
-    .joy-stick {
-      position: absolute; left: 34px; top: 34px; width: 46px; height: 46px;
-      border-radius: 50%; background: rgba(244,114,182,0.75);
-    }
-    .action-pad {
-      position: fixed; right: 20px; bottom: 24px;
-      display: flex; gap: 10px; pointer-events: auto;
-    }
-    .pad-btn {
-      width: 62px; height: 62px; border-radius: 50%;
-      border: 2px solid rgba(255,255,255,0.35);
-      background: rgba(236,72,153,0.78); color: #fff;
-      font-weight: 800; font-size: 0.78rem; cursor: pointer;
-    }
-    .cam-pad {
-      position: fixed; right: 20px; top: 68px; width: 160px; height: 110px;
-      border-radius: 14px; border: 1px dashed rgba(255,255,255,0.25);
-      background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.65);
-      font-size: 0.72rem; display: flex; align-items: center; justify-content: center;
-      pointer-events: auto;
-    }
-  </style>
-</head>
-<body>
-  <div id="canvas-wrap"></div>
-
-  <div class="topbar">
-    <div class="pill">
-      <span id="hud-chapter">Cap. 1</span>
-      <span>•</span>
-      <span id="hud-biome">Jardim Romântico</span>
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button class="btn" onclick="toggleCoupleMode()">🤝 Mãos Dadas</button>
-      <button class="btn" onclick="doHug()">🤗 Abraçar</button>
-      <button class="btn" onclick="doSit()">🪑 Sentar</button>
-      <button class="btn" onclick="openDrawer('quests')">📜 Missões</button>
-      <button class="btn" onclick="openDrawer('bag')">🎒 Inventário</button>
-      <button class="btn" onclick="openDrawer('cfg')">⚙️ Menu</button>
-    </div>
-  </div>
-
-  <div id="toast" class="prompt-toast">Pressione E ou toque em Interagir</div>
-
-  <div id="drawer" class="drawer"></div>
-
-  <div id="dialog" class="dialog-box">
-    <div id="dlg-speaker" class="speaker">Kauany</div>
-    <div id="dlg-text"></div>
-    <div id="dlg-choices" class="choices"></div>
-  </div>
-
-  <div id="touch-ui" class="touch-controls">
-    <div id="joy-base" class="joy-base"><div id="joy-stick" class="joy-stick"></div></div>
-    <div id="cam-pad" class="cam-pad">Arraste: Câmera</div>
-    <div class="action-pad">
-      <button class="pad-btn" id="btn-run">CORRER</button>
-      <button class="pad-btn" id="btn-jump">PULAR</button>
-      <button class="pad-btn" id="btn-act">AGIR</button>
-    </div>
-  </div>
-
-  <div id="menu" class="menu-screen">
-    <div class="menu-card">
-      <div class="title">💗 NOSSO UNIVERSO</div>
-      <div class="subtitle">Aventura Romântica 3D — Kauany &amp; Kauan</div>
-      <button class="btn primary" onclick="startNewGame()">Novo Jogo</button>
-      <button class="btn" id="btn-continue" onclick="continueGame()">Continuar Progresso</button>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn" id="btn-lead-kauany" onclick="setLead('kauany')">Líder: Kauany</button>
-        <button class="btn" id="btn-lead-kauan" onclick="setLead('kauan')">Líder: Kauan</button>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn" onclick="setControlMode('auto')">Controles: Auto</button>
-        <button class="btn" onclick="setControlMode('mobile')">Controles: Mobile</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
-  <script>
-    const SAVE_KEY = 'nosso_universo_save_v1';
-
-    const CHAPTERS = [
-      { id: 1, title: 'O Primeiro Encontro', biome: 'Jardim Romântico', goal: 'Converse no banco do jardim e colete 1 Rosa.', reward: 'Conquista: Primeiro Olhar' },
-      { id: 2, title: 'A Floresta Encantada', biome: 'Floresta Encantada', goal: 'Explore os vaga-lumes e encontre o Cristal Lunar.', reward: 'Conquista: Guardiões da Floresta' },
-      { id: 3, title: 'O Segredo da Praia', biome: 'Praia ao Pôr do Sol', goal: 'Caminhe até a concha dourada à beira-mar.', reward: 'Conquista: Maré de Amor' },
-      { id: 4, title: 'Nossa Casa', biome: 'Casa do Casal', goal: 'Personalize o tapete/parede do seu lar.', reward: 'Conquista: Lar Doce Lar' },
-      { id: 5, title: 'O Grande Segredo', biome: 'Parque', goal: 'Faça um abraço no mirante ao final da jornada.', reward: 'Conquista: Universo Completo' }
-    ];
-
-    const BIOMES = {
-      'Jardim Romântico': { sky: 0xf9a8d4, fog: 0xfbcfe8, ground: 0x4ade80, accent: 0xf43f5e },
-      'Floresta Encantada': { sky: 0x1e1b4b, fog: 0x312e81, ground: 0x15803d, accent: 0x34d399 },
-      'Praia ao Pôr do Sol': { sky: 0xfb923c, fog: 0xfdba74, ground: 0xfde68a, accent: 0x0284c7 },
-      'Cidade': { sky: 0x38bdf8, fog: 0xbae6fd, ground: 0x64748b, accent: 0xeab308 },
-      'Parque': { sky: 0x86efac, fog: 0xdcfce7, ground: 0x22c55e, accent: 0xa855f7 },
-      'Casa do Casal': { sky: 0x3b2f2f, fog: 0x5c4033, ground: 0xd6b47c, accent: 0xfb7185 }
-    };
-
-    const state = {
-      chapter: 1,
-      biome: 'Jardim Romântico',
-      lead: 'kauany',
-      holdingHands: true,
-      sitting: false,
-      hugTimer: 0,
-      inventory: ['Carta de Boas-Vindas'],
-      achievements: [],
-      houseTheme: 0,
-      soundEnabled: true,
-      controlMode: 'auto',
-      paused: true,
-      drawerTab: null,
-      dialog: null
-    };
-
-    // Áudio WebAudio procedural
-    let audioCtx = null;
-    function ensureAudio() {
-      if (!state.soundEnabled) return null;
-      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      return audioCtx;
-    }
-    function playTone(freq, dur = 0.09, type = 'sine', vol = 0.04) {
-      const ctx = ensureAudio();
-      if (!ctx) return;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type; osc.frequency.value = freq;
-      gain.gain.setValueAtTime(vol, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.start(); osc.stop(ctx.currentTime + dur);
-    }
-
-    // Cena Three.js
-    const wrap = document.getElementById('canvas-wrap');
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
-    wrap.appendChild(renderer.domElement);
-
-    const hemiLight = new THREE.HemisphereLight(0xfff1f2, 0x3f3f46, 0.95);
-    scene.add(hemiLight);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
-    dirLight.position.set(16, 26, 14);
-    dirLight.castShadow = true;
-    scene.add(dirLight);
-
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.9 });
-    const ground = new THREE.Mesh(new THREE.BoxGeometry(90, 1, 90), groundMat);
-    ground.position.y = -0.5;
-    ground.receiveShadow = true;
-    scene.add(ground);
-
-    function createCharacter(opts) {
-      const g = new THREE.Group();
-      const skin = new THREE.MeshStandardMaterial({ color: opts.skin, roughness: 0.7 });
-      const hair = new THREE.MeshStandardMaterial({ color: opts.hair, roughness: 0.8 });
-      const outfit = new THREE.MeshStandardMaterial({ color: opts.outfit, roughness: 0.6 });
-
-      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.65, 6, 10), outfit);
-      torso.position.y = 1.05; torso.castShadow = true; g.add(torso);
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 16), skin);
-      head.position.y = 1.82; head.castShadow = true; g.add(head);
-
-      const hairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), hair);
-      hairMesh.position.set(0, 1.9, -0.06); hairMesh.scale.set(1.04, 1.08, 1.1); g.add(hairMesh);
-
-      const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.68, 8), skin);
-      leftLeg.position.set(-0.15, 0.34, 0); g.add(leftLeg);
-      const rightLeg = leftLeg.clone(); rightLeg.position.x = 0.15; g.add(rightLeg);
-
-      g.userData = { leftLeg, rightLeg };
-      return g;
-    }
-
-    // Kauany (pele parda, cabelos escuros lisos médios, roupa romântica)
-    const kauany = createCharacter({ skin: 0x9c6644, hair: 0x1c1917, outfit: 0xf472b6 });
-    // Kauan (pele branca, cabelos escuros lisos, roupa estilosa)
-    const kauan = createCharacter({ skin: 0xf3d5b5, hair: 0x18181b, outfit: 0x38bdf8 });
-    kauany.position.set(-0.55, 0, 0);
-    kauan.position.set(0.55, 0, 0);
-    scene.add(kauany, kauan);
-
-    // Objetos interativos do mundo
-    const interactables = [];
-    const propGroup = new THREE.Group();
-    scene.add(propGroup);
-
-    function rebuildProps() {
-      while (propGroup.children.length) propGroup.remove(propGroup.children[0]);
-      interactables.length = 0;
-
-      // Banco romântico
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.9), new THREE.MeshStandardMaterial({ color: 0x92400e }));
-      bench.position.set(0, 0.25, -5); bench.castShadow = true;
-      propGroup.add(bench);
-      interactables.push({ name: 'Banco do Casal', pos: bench.position.clone(), action: () => openDialog('Kauany', 'Sentar aqui com você deixa tudo mais calmo.', [
-        { label: 'Sentar juntos', fn: () => { state.sitting = true; unlockAchievement('Momento Calmo'); closeDialog(); } },
-        { label: 'Continuar explorando', fn: closeDialog }
-      ])});
-
-      // Item de missão do capítulo
-      const relicColor = BIOMES[state.biome]?.accent || 0xf43f5e;
-      const relic = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ color: relicColor, emissive: relicColor, emissiveIntensity: 0.35 }));
-      relic.position.set(6, 1.1, -6); relic.castShadow = true;
-      propGroup.add(relic);
-      interactables.push({ name: 'Relíquia do Capítulo', pos: relic.position.clone(), action: () => collectChapterRelic() });
-
-      // Árvores/decoração otimizada
-      const treeMat = new THREE.MeshStandardMaterial({ color: 0x166534 });
-      for (let i = 0; i < 14; i++) {
-        const angle = (i / 14) * Math.PI * 2;
-        const dist = 14 + (i % 3) * 5;
-        const tree = new THREE.Mesh(new THREE.ConeGeometry(1.7, 4.2, 7), treeMat);
-        tree.position.set(Math.cos(angle) * dist, 2.1, Math.sin(angle) * dist);
-        propGroup.add(tree);
-      }
-    }
-
-    function applyBiome(biomeName) {
-      state.biome = biomeName;
-      const b = BIOMES[biomeName] || BIOMES['Jardim Romântico'];
-      scene.background = new THREE.Color(b.sky);
-      scene.fog = new THREE.FogExp2(b.fog, 0.018);
-      groundMat.color.setHex(b.ground);
-      document.getElementById('hud-biome').textContent = biomeName;
-      rebuildProps();
-    }
-
-    function unlockAchievement(name) {
-      if (!state.achievements.includes(name)) {
-        state.achievements.push(name);
-        playTone(880, 0.18, 'triangle', 0.06);
-        showToast(`🏆 Conquista: ${name}`);
-      }
-    }
-
-    function collectChapterRelic() {
-      const ch = CHAPTERS[state.chapter - 1];
-      const itemName = `Relíquia Cap. ${ch.id}`;
-      if (!state.inventory.includes(itemName)) state.inventory.push(itemName);
-      unlockAchievement(ch.reward.replace('Conquista: ', ''));
-      if (state.chapter < CHAPTERS.length) {
-        state.chapter += 1;
-        const nextCh = CHAPTERS[state.chapter - 1];
-        applyBiome(nextCh.biome);
-        openDialog('Kauan', `Avançamos para o Capítulo ${nextCh.id}: ${nextCh.title}!`, [ { label: 'Vamos nessa!', fn: closeDialog } ]); } else { openDialog('Nosso Universo', 'Vocês concluíram os 5 capítulos da campanha!', [ { label: 'Celebrar', fn: closeDialog } ]); } saveGame(); updateHud(); }  // Física e câmera const keys = {}; let yaw = 0, pitch = 0.35; let vy = 0, grounded = true, walkPhase = 0; let joyVec = { x: 0, y: 0 };  function getLeader() { return state.lead === 'kauany' ? kauany : kauan; } function getPartner() { return state.lead === 'kauany' ? kauan : kauany; }  function updateHud() { document.getElementById('hud-chapter').textContent = `Cap. ${state.chapter}/5`;
-      document.getElementById('hud-biome').textContent = state.biome;
-    }
-
-    function showToast(msg) {
-      const t = document.getElementById('toast');
-      t.textContent = msg; t.classList.add('show');
-      clearTimeout(t._timer);
-      t._timer = setTimeout(() => t.classList.remove('show'), 2400);
-    }
-
-    function openDialog(speaker, text, choices) {
-      state.dialog = { speaker, text, choices };
-      document.getElementById('dlg-speaker').textContent = speaker;
-      document.getElementById('dlg-text').textContent = text;
-      const box = document.getElementById('dlg-choices');
-      box.innerHTML = '';
-      for (const ch of choices) {
-        const b = document.createElement('button');
-        b.className = 'btn primary'; b.textContent = ch.label;
-        b.onclick = ch.fn; box.appendChild(b);
-      }
-      document.getElementById('dialog').classList.add('open');
-    }
-    function closeDialog() {
-      state.dialog = null;
-      document.getElementById('dialog').classList.remove('open');
-    }
-
-    function openDrawer(tab) {
-      const d = document.getElementById('drawer');
-      if (state.drawerTab === tab && d.classList.contains('open')) {
-        d.classList.remove('open'); state.drawerTab = null; return;
-      }
-      state.drawerTab = tab; d.classList.add('open');
-      if (tab === 'quests') {
-        const ch = CHAPTERS[state.chapter - 1];
-        d.innerHTML = `
-          <div class="section
+components.html(HTML_FINAL, height=780, scrolling=False)
